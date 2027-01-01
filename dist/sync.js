@@ -133,6 +133,17 @@ function matchingPayments(t,payment) {
     Math.abs(Date.parse(p.date)-Date.parse(payment.date))<=86400000);
 }
 
+// Only an exact, untitled same-day split on behalf of another linked
+// participant warrants interrupting an otherwise ordinary expense.
+function proxyMatches(t,cost) {
+  if (cost.kind==='refund' || cost.title!=='支出' || cost.mode!=='equal' ||
+      cost.payer===t.me || !t.sync.shared || !t.sync.claimed.includes(cost.payer)) return [];
+  const people=Object.keys(cost.shares);
+  return t.expenses.filter(e=>e.id!==cost.id && e.kind!=='refund' && e.title==='支出' &&
+    e.date===cost.date && e.payer===cost.payer && e.amount===cost.amount && e.mode==='equal' &&
+    Object.keys(e.shares).length===people.length && people.every(id=>Object.hasOwn(e.shares,id)));
+}
+
 function verifyEditContext(base,local,remote) {
   const linked=new Set();
   for (const t of [base,local,remote]) {
@@ -197,8 +208,8 @@ function checkCompared(base,remote,{field,row,input,priorCount,local,history}) {
   // A prior entry is already in the base. Check the entire set that the
   // user reviewed. Refund history is checked by verifyEditContext above.
   if (priorCount) {
-    if (field==='transfers' && !same(history,matchingPayments(remote,local))) {
-      throw new Error('核对期间相关转账有变化，请关闭后重新核对。');
+    if (history && !same(history,field==='transfers'?matchingPayments(remote,local):proxyMatches(remote,local))) {
+      throw new Error('核对期间相关'+(field==='transfers'?'转账':'支出')+'有变化，请关闭后重新核对。');
     }
     return;
   }
@@ -262,22 +273,23 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     // amount as the receipt the other member already recorded.
     const field=input.transfers.length>original.transfers.length?'transfers':'expenses';
     const rows=input[field], local=rows.at(-1);
-    if (rows.length===original[field].length+1 && (field==='transfers' || local.refundOf) &&
-        !original[field].some(e=>e.id===local.id)) {
-      const matches=field==='transfers'?matchingPayments(original,local):matchingCredits(original,local);
+    if (rows.length===original[field].length+1 && !original[field].some(e=>e.id===local.id)) {
+      const find=field==='transfers'?matchingPayments:local.refundOf?matchingCredits:
+        intent.checkProxy?proxyMatches:null;
+      const matches=find?.(original,local) || [];
       if (matches.length && same({...input,[field]:rows.slice(0,-1)},sharedData(original))) {
-        if (field==='transfers') {
+        if (find!==matchingCredits) {
           // A second person may have just copied the same receipt. Present
           // the latest set, not an older lookalike from the open form.
           const fresh=await readTrip(original.id);
           if (original.me!==fresh.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
           verifySuggestion(fresh,intent.suggestion);
           verifyEditContext(original,input,fresh);
-          const history=matchingPayments(fresh,local);
-          if (!history.length || fresh.transfers.some(e=>e.id===local.id)) {
-            throw new Error('相关转账已有变化，请关闭后核对最新记录。');
+          const history=find(fresh,local);
+          if (!history.length || fresh[field].some(e=>e.id===local.id)) {
+            throw new Error('相关'+(field==='transfers'?'转账':'支出')+'已有变化，请关闭后核对最新记录。');
           }
-          const next={base:fresh,data:{...sharedData(fresh),transfers:[...fresh.transfers,local]}};
+          const next={base:fresh,data:{...sharedData(fresh),[field]:[...fresh[field],local]}};
           intent.comparison={field,row:history.at(-1),local,input,history,priorCount:history.length,next};
         } else intent.comparison={field,row:matches.at(-1),local,input,priorCount:matches.length};
         throw Object.assign(new Error('请核对已有记录。'),{comparison:intent.comparison});
