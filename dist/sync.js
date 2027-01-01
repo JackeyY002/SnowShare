@@ -293,6 +293,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     }
     const {trip:remote,applied}=await snapshot(base.id,writeId);
     if (applied) { intent.reviewed=true; return remote; }
+    if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
     if (intent.comparison) checkCompared(original,remote,intent.comparison);
     verifySuggestion(remote,intent.suggestion);
@@ -330,6 +331,15 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     data=merged;
   }
   throw new Error('这趟旅程有多人同时编辑，请核对后再试。');
+}
+
+// Only the row itself is held by the current page. Splice it into the
+// exact post-delete version and never rebase onto another person's work.
+export function restoreExpense(t,row,index,operation) {
+  const expenses=t.expenses.slice();
+  expenses.splice(index,0,row);
+  operation.restore=true;
+  return saveTrip(t,{...t,expenses},operation);
 }
 
 export async function changeTrip(t,action,member) {

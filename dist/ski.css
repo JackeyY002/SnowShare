@@ -370,3 +370,7 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .sheet:has(#expense-query:focus) .add-zone {display:none}
 }
 #expense-payer+small {overflow-wrap:anywhere}
+
+#removed-expense {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  padding:4px 12px;background:var(--blue-soft);border-radius:12px;margin-block:10px;overflow-wrap:anywhere}
+#restore-expense {min-height:44px;margin-left:auto}

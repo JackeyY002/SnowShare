@@ -4,7 +4,8 @@ import { validateState, total, signed, splitNames, uid, toCents, allocate, balan
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
 import { nicknameKey, same } from './shared.js';
-import { request, forgetAccount, readTrip, listTrips, directory, createTrip, saveTrip, changeTrip, invitePattern, verifySuggestion } from './sync.js';
+import * as cloud from './sync.js';
+const {request,forgetAccount,readTrip,listTrips,directory,createTrip,saveTrip,changeTrip,invitePattern,verifySuggestion,restoreExpense}=cloud;
 import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -478,6 +479,7 @@ function setPage(next) {
 }
 
 function openModal(title, subtitle, body, footer = '', journey=viewId) {
+  dismissRestore();
   modalJourney=journey;
   intent={};
   edited=false;
@@ -486,7 +488,7 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
     const origin=document.activeElement?.closest('#app button');
     const attr=origin?.getAttributeNames().find(k=>k.startsWith('data-'));
     focusAfterClose=attr?{selector:'['+attr+'="'+CSS.escape(origin.getAttribute(attr))+'"]'}:null;
-    if (attr==='data-edit-expense' && $('#find-controls:not([hidden])')) {
+    if (attr==='data-edit-expense' && origin.classList.contains('expense-row')) {
       const visible=[...document.querySelectorAll('.expense-row:not([hidden])')];
       const index=visible.indexOf(origin);
       if (index!==-1) focusAfterClose.nearby=[visible[index+1],visible[index-1]]
@@ -901,8 +903,56 @@ function deleteExpense(id) {
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
     warning+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
-    ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
+    async()=>{
+      const before=trip(),index=before.expenses.findIndex(e=>e.id===id),visible=pageChange;
+      const written=await updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));
+      const after=trip();
+      // No replay, simultaneous deletion or merge can grant a stale undo.
+      if (written && restoreExpense && index>=0 && !document.hidden && visible===pageChange &&
+          after.id===before.id && after.me===before.me && after.sync.revision===before.sync.revision+1) {
+        offerRestore(item,index,after.sync.revision);
+      }
+    });
   returnToEditor=editor;
+}
+
+// Keep the last removal only in this view. Rendering another screen, opening
+// another editor or leaving the foreground discards the only action holding it.
+function dismissRestore() { $('#removed-expense')?.remove(); }
+function offerRestore(row,index,revision) {
+  const region=$('#expenses-region, .balances');
+  if (!region) return;
+  const panel=document.createElement('div'), operation={};
+  const book=viewId, me=trip().me, owner=profile.account;
+  panel.id='removed-expense';
+  panel.innerHTML=`<span role="status">已删除 ${money(signed(row))}</span>
+    <button type="button" class="text-button" id="restore-expense">撤销删除</button>`;
+  const near=focusAfterClose?.nearby?.map(q=>$(q)).find(el=>el && !el.hidden);
+  if (near) near.before(panel);else region.prepend(panel);
+  const button=panel.querySelector('button');
+  button.onclick=()=>work(async()=>{
+    if (!panel.isConnected || document.hidden || profile?.account!==owner || viewId!==book ||
+        trip()?.me!==me || trip().sync.revision!==revision) return panel.remove();
+    try {
+      const fresh=await restoreExpense(trip(),row,index,operation);
+      if (!panel.isConnected) return;
+      applyTrip(fresh);
+      const restored=same(row,fresh.expenses.find(e=>e.id===row.id));
+      notify(restored?'已恢复原记录':'旅程刚有变化，请核对最新账目。');
+      if (restored) {
+        const target=$('.expense-row[data-edit-expense="'+CSS.escape(row.id)+'"]');
+        if (target && !target.hidden) target.focus();
+      }
+    } catch (err) {
+      if (!operation.pending || err.status===401 || err.status===404) {
+        panel.remove();
+        throw err;
+      }
+      panel.querySelector('span').textContent='恢复结果待核对';
+      button.textContent='核对撤销';
+    }
+  });
+  requestAnimationFrame(()=>{if (panel.isConnected) panel.scrollIntoView({block:'nearest',behavior:'instant'});});
 }
 
 // Suspend only the open form. Neither an account switch nor a lost journey
@@ -1294,7 +1344,7 @@ $('#modal').addEventListener('close',()=>{
           $('.expense-row:not([hidden])') || $('#find-expenses');
         target?.scrollIntoView({block:'nearest',behavior:'instant'});
       }
-      (target || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
+      (target || $('#restore-expense') || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
     }
     focusAfterClose=null;
     if (!openPendingInvite()) refresh();
@@ -1875,6 +1925,8 @@ window.addEventListener('hashchange',()=>{
   }
   else if (screen==='ready') openPendingInvite();
 });
+for(const event of ['pagehide','offline','online']) window.addEventListener(event,dismissRestore);
+document.addEventListener('visibilitychange',dismissRestore);
 window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
 window.addEventListener('offline',()=>{pageChange++;offline=true;paintConnection();});
 document.addEventListener('visibilitychange',()=>{pageChange++;if(!document.hidden)refresh();});
