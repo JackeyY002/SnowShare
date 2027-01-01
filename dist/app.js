@@ -1247,7 +1247,7 @@ function personalBill(id) {
     if (!await currentForCopy(t)) return;
     const text=[...statement,'','截至 '+new Date().toLocaleString('zh-CN')].join('\n');
     try {await navigator.clipboard.writeText(text);if(profile && $('#copy-bill'))$('#copy-bill').textContent='已复制';}
-    catch {if(!profile)return;openModal('个人账单','长按文字即可复制',`<div class="field"><textarea readonly id="personal-copy" rows="12">${esc(text)}</textarea></div>`);$('#personal-copy').select();}
+    catch {await manualCopy(t,text,true);}
   });
 }
 
@@ -1264,6 +1264,43 @@ async function currentForCopy(t) {
   paintConnection();
   return true;
 }
+async function manualCopy(t,text,personal) {
+  // A clipboard permission prompt can stay open across a repayment.
+  if (!profile || trip()!==t || !await currentForCopy(t)) return;
+  const id=personal?'personal-copy':'settlement-text';
+  openModal(personal?'个人账单':'结算清单','长按文字即可复制',
+    `<div class="field"><textarea id="${id}" rows="12" readonly></textarea></div>`,
+    personal?'':'<button class="button primary" data-action="close-modal">完成</button>');
+  const field=$('#'+id);
+  field.value=text;
+  field.select();
+  intent.copy={field,text,checkedAt:pageChange};
+}
+
+function updateManualCopy() {
+  const copy=intent.copy;
+  if (!copy) return;
+  const {field,text,checkedAt}=copy;
+  const reason=!text?'清单已过期，请关闭后核对最新账目，再复制。':
+    offline || uncertain?'暂时无法核对清单，联网核对后可复制。':
+    document.hidden || checkedAt!==pageChange?'正在核对最新账目…':'';
+  const warning=$('#edit-warning');
+  warning.hidden=!reason;
+  $('#modal .modal-head p').hidden=!!reason;
+  if(reason && warning.textContent!==reason) warning.textContent=reason;
+  if(reason && !field.disabled) {
+    copy.range=[field.selectionStart,field.selectionEnd];
+    copy.scroll=field.scrollTop;
+    field.value='';
+    field.disabled=true;
+  } else if(!reason && field.disabled) {
+    field.value=text;
+    field.disabled=false;
+    field.setSelectionRange(...copy.range);
+    field.scrollTop=copy.scroll;
+  }
+}
+
 async function copySettlement() {
   const t=trip();
   if (!await currentForCopy(t)) return;
@@ -1271,7 +1308,7 @@ async function copySettlement() {
   const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
   const text=lines.join('\n');
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
-  catch{if(!profile)return;openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
+  catch {await manualCopy(t,text,false);}
 }
 
 const actions={
@@ -1847,6 +1884,7 @@ async function joinInvite(match) {
 }
 
 function paintConnection() {
+  updateManualCopy();
   const notice=$('#sync-warning');
   if (notice) {
     notice.hidden=!offline&&!uncertain;
@@ -1854,7 +1892,7 @@ function paintConnection() {
   }
   document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=cloudStatus());
 }
-function adoptDirectory({trips,ids,failed},home) {
+function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
   const lostView=viewId && !ids.has(viewId);
   const modal=$('#modal').open;
   let changed=lostView || knownIds.size!==ids.size || (home && !indexReady) || missed.size!==failed.size;
@@ -1885,7 +1923,10 @@ function adoptDirectory({trips,ids,failed},home) {
     trips[trips.indexOf(latest)]=current;
     uncertain ||= latest.sync.revision!==current.sync.revision;
     const warning=$('#edit-warning');
-    if (warning) {
+    if (intent.copy) {
+      intent.copy.checkedAt=checkedAt;
+      if (latest.sync.revision!==current.sync.revision) intent.copy.text='';
+    } else if (warning) {
       warning.hidden=!uncertain || !!intent.receiptExpired;
       if (latest.me!==current.me) {
         warning.hidden=false;
@@ -1899,12 +1940,6 @@ function adoptDirectory({trips,ids,failed},home) {
     if (uncertain) {
       const invite=$('#invite-link');
       if (invite) invalidateInvite(latest.sync.shared);
-      const copy=$('#settlement-text, #personal-copy');
-      if (copy) {
-        copy.value='';
-        copy.disabled=true;
-        if (warning) warning.textContent='清单已过期，请关闭后核对最新账目，再复制。';
-      }
     }
   }
   changed ||= state.trips.length!==trips.length || trips.some((t,i)=>t!==state.trips[i]);
@@ -1919,12 +1954,12 @@ async function refresh() {
   if (loading || saving) {refreshQueued=true;return;}
   refreshQueued=false;
   lastRead=performance.now();
-  const token=epoch, focus=viewId;
+  const token=epoch, focus=viewId, checkedAt=pageChange;
   loading=true;
   try {
     const result=await directory(state.trips,{limit:visibleCount,focus});
     if (token!==epoch || screen!=='ready' || focus!==viewId) return;
-    adoptDirectory(result,!focus);
+    adoptDirectory(result,!focus,checkedAt);
   } catch {
     if (token===epoch && screen==='ready') {
       uncertain=true;
@@ -1987,7 +2022,7 @@ for(const event of ['pagehide','offline','online']) window.addEventListener(even
 document.addEventListener('visibilitychange',dismissRestore);
 window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
 window.addEventListener('offline',()=>{pageChange++;offline=true;paintConnection();});
-document.addEventListener('visibilitychange',()=>{pageChange++;if(!document.hidden)refresh();});
+document.addEventListener('visibilitychange',()=>{pageChange++;updateManualCopy();if(!document.hidden)refresh();});
 setInterval(refresh,10000);
 takeInvite();
 if (returning) history.replaceState(null,'',location.pathname);
