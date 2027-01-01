@@ -29,7 +29,7 @@ let state=emptyBook(), profile=null, pendingInvite=null;
 const pageSize=8;
 let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, indexReady=false;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
-let intent={}, edited=false, focusAfterClose;
+let intent={}, edited=false, focusAfterClose, returnToEditor;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
 let refreshQueued=false;
 let hasOld=false, screen='loading', message='';
@@ -225,10 +225,10 @@ function ledgerHeader(t) {
     ${notices()}
     <section class="hero">
       <div class="hero-main">
-        <button class="book-title" data-action="edit-trip" aria-label="编辑旅程名称"><span>${esc(t.name)}</span>${icon('edit')}</button>
-        ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${cloudStatus()}</span></button>`:''}
+        <button class="book-title" data-action="edit-trip" aria-label="编辑旅程名称，${esc(t.name)}"><span>${esc(t.name)}</span>${icon('edit')}</button>
+        ${t.sync?`<span class="sync" role="status"><span data-sync-state>${cloudStatus()}</span></span>`:''}
       </div>
-      <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
+      <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人，我是${esc(person(t.me).name)}">
         <span class="member-tags">${names}</span>
         <span class="more-members"><span>共 ${t.members.length} 人</span>${icon('plus')}</span>
       </button>
@@ -341,7 +341,17 @@ function openModal(title, subtitle, body, footer = '') {
   if (!modal.open) modal.showModal();
   modal.scrollTop=0;
 }
-function closeModal() { $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
+function dismissModal() {
+  if (!canDiscard()) return;
+  if (returnToEditor && !intent.pending) {
+    const restore=returnToEditor;
+    returnToEditor=null;
+    restore();
+    return;
+  }
+  closeModal();
+}
+function closeModal() { returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
 function canDiscard() {
   if (saving) return false;
   if (intent.pending) return window.confirm('保存结果待核对。仍要关闭吗？请先查看最新记录再补记。');
@@ -392,7 +402,7 @@ window.addEventListener('popstate',()=>{
   if (saving) return;
   if ($('#modal').open) {
     if (viewId && !history.state?.inside) history.pushState({inside:true},'',location.pathname);
-    if (canDiscard()) closeModal();
+    dismissModal();
     return;
   }
   viewId=null;
@@ -440,6 +450,7 @@ function setupNames() {
     const issue = namesError([$('#my-name').value.trim(),...names,...more].filter(Boolean));
     if (issue) {formError(issue);return;}
     names.push(...more);
+    edited=true;
     input.value='';
     draw();
     input.focus();
@@ -448,6 +459,7 @@ function setupNames() {
     const token=event.target.closest('[data-at]');
     if(!token) return;
     names.splice(Number(token.dataset.at),1);
+    edited=true;
     draw();
     input.focus();
   };
@@ -555,6 +567,48 @@ function confirmModal(title, content, action, extra = '') {
   const button=$('#confirm-button');
   button.onclick=()=>work(async()=>{await action();if(button.isConnected)closeModal();});
 }
+function confirmRemoval(title,detail,description,verb,action) {
+  confirmModal(title,`<p class="removal-detail">${detail}</p><p class="hint">${description}</p>`,action);
+  const button=$('#confirm-button');
+  button.textContent=verb;
+  button.classList.add('destructive');
+  $('#modal .modal-foot [data-action="close-modal"]').focus({preventScroll:true});
+}
+
+function undoTransfer(id) {
+  const item=trip().transfers.find(p=>p.id===id);
+  if (!item) return;
+  const people=esc(person(item.from).name)+' → '+esc(person(item.to).name);
+  confirmRemoval('撤销这笔转账记录？',
+    `<strong>${people}</strong><span>${item.date} · ${money(item.amount)}</span>`,
+    '余额会重新计算。实际转出的款项不会退回。','确认撤销',
+    ()=>updateTrip(t=>t.transfers=t.transfers.filter(p=>p.id!==id)));
+}
+
+function deleteExpense(id) {
+  if (intent.pending) return formError('上次保存结果待核对。请先核对再删除。');
+  const item=trip().expenses.find(e=>e.id===id);
+  if (!item) return;
+  // Hold the original nodes, event handlers and split selection in memory
+  // while confirming. Dismissing the prompt must not discard an unsaved edit.
+  const modal=$('#modal'), nodes=Array.from(modal.childNodes);
+  const positions=['.modal-body','.participants'].map(selector=>[$(selector),$(selector)?.scrollTop]);
+  const originalIntent=intent, dirty=edited;
+  const verb=item.kind==='refund'?'收到退款':'支付';
+  confirmRemoval('删除这笔记录？',
+    `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(person(item.payer).name)}${verb} ${money(item.amount)}</span>`,
+    '将删除已保存的记录，所有成员的余额会重新计算。','确认删除',
+    ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
+  returnToEditor=()=>{
+    modal.replaceChildren(...nodes);
+    intent=originalIntent;
+    edited=dirty;
+    for (const [element,top] of positions) if (element) element.scrollTop=top;
+    $('[data-delete-expense]').focus({preventScroll:true});
+    refresh();
+  };
+}
+
 function confirmSettlement(index) {
   const t=trip(), p=settlementPlan(t)[index];
   if(index!==undefined && !p) return;
@@ -723,7 +777,7 @@ const actions={
   'refresh-account':()=>location.reload(),
   'delete-account':deleteAccount,
   transfer:()=>confirmSettlement(),
-  'close-modal':()=>{if(canDiscard())closeModal();},
+  'close-modal':dismissModal,
   'delete-trip':()=>{
     const t=trip();
     if (!t.sync.owner || t.sync.shared) return;
@@ -751,8 +805,8 @@ document.addEventListener('click',event=>{
     else if(el.dataset.trip) enterJourney(el.dataset.trip);
     else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
-    else if(el.dataset.undoTransfer){const id=el.dataset.undoTransfer;confirmModal('撤销转账记录','只撤销账本中的这条记录，并重新计算余额；不会撤回已实际支付的钱。',async()=>{await updateTrip(t=>t.transfers=t.transfers.filter(p=>p.id!==id));notify('转账记录已撤销');});}
-    else if(el.dataset.deleteExpense){const id=el.dataset.deleteExpense;confirmModal('删除这笔费用','删除后会重新计算分摊和结算方案。已有转账记录会保留。',async()=>{await updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));notify('费用已删除');});}
+    else if(el.dataset.undoTransfer) undoTransfer(el.dataset.undoTransfer);
+    else if(el.dataset.deleteExpense) deleteExpense(el.dataset.deleteExpense);
     else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此账本移除 ${esc(person(id).name)} 吗？`,async()=>{await updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
     else if(el.dataset.renameMember) renameMember(el.dataset.renameMember);
   } catch(error){if($('#modal').open)formError(error);else notify(error.message);}
@@ -806,15 +860,15 @@ document.addEventListener('submit',event=>{
   });
 });
 $('#import-file').addEventListener('change',event=>{const file=event.target.files[0];if(file)work(()=>importJSON(file));});
-$('#modal').addEventListener('cancel',event=>{if(!canDiscard())event.preventDefault();});
+$('#modal').addEventListener('cancel',event=>{event.preventDefault();dismissModal();});
 $('#modal').addEventListener('click',event=>{
   if (event.target!==$('#modal') || saving) return;
   const r=$('#modal').getBoundingClientRect();
-  if((event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) && canDiscard())closeModal();
+  if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dismissModal();
 });
 $('#modal').addEventListener('close',()=>{
   if (!$('#modal').open) {
-    edited=false;intent={};expenseDraft=null;
+    returnToEditor=null;edited=false;intent={};expenseDraft=null;
     $('#modal').replaceChildren();
     if (focusAfterClose && (!document.activeElement || document.activeElement===document.body)) {
       ($(focusAfterClose) || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
