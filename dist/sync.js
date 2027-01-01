@@ -247,9 +247,9 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     else if (!intent.comparison.keep) return reviewExisting(original,intent);
     else if (intent.comparison.next) ({base,data}=intent.comparison.next);
   }
-  if (showComparison && !intent.pending && !intent.comparison && !intent.suggestion) {
-    // A manually recorded payment can duplicate a receipt already visible
-    // on this device. A live suggestion instead verifies the remaining debt.
+  if (showComparison && !intent.pending && !intent.comparison) {
+    // After a half-payment, a perfectly current suggestion can be the same
+    // amount as the receipt the other member already recorded.
     const field=input.transfers.length>original.transfers.length?'transfers':'expenses';
     const rows=input[field], local=rows.at(-1);
     if (rows.length===original[field].length+1 && (field==='transfers' || local.refundOf) &&
@@ -261,6 +261,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
           // the latest set, not an older lookalike from the open form.
           const fresh=await readTrip(original.id);
           if (original.me!==fresh.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+          verifySuggestion(fresh,intent.suggestion);
           verifyEditContext(original,input,fresh);
           const history=matchingPayments(fresh,local);
           if (!history.length || fresh.transfers.some(e=>e.id===local.id)) {
