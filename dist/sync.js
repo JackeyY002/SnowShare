@@ -66,17 +66,33 @@ async function snapshot(id, writeId) {
   return {trip,applied};
 }
 export async function readTrip(id) { return (await snapshot(id)).trip; }
-export async function listTrips(previous) {
+// The index is authoritative for access. A slow or removed trip must not
+// discard edits in an unrelated one. Only load details for the visible page.
+export async function directory(previous, {limit=Infinity,focus=null,strict=false}={}) {
   const {books}=await request('books');
-  const next=[];
-  for(let i=0;i<books.length;i+=4) {
-    const rows=await Promise.all(books.slice(i,i+4).map(({id,revision})=>{
-      const old=previous.find(t=>t.id===id);
-      return old?.sync.revision===revision ? old : readTrip(id);
+  const cached=new Map(previous.map(t=>[t.id,t]));
+  const ids=new Set(books.map(b=>b.id));
+  const page=focus ? books.filter(b=>b.id===focus || cached.has(b.id)) : books.slice(-limit);
+  const trips=[], failed=new Set();
+  for(let i=0;i<page.length;i+=4) {
+    const rows=await Promise.all(page.slice(i,i+4).map(async({id,revision})=>{
+      const old=cached.get(id);
+      if ((focus && focus!==id) || old?.sync.revision===revision) return old;
+      try {return await readTrip(id);}
+      catch(err) {
+        if (err.status===401 || err.status===403) throw err;
+        if (strict) throw new Error('未能核对全部旅程，请联网后重新备份。');
+        if (err.status===404) { ids.delete(id);return null; }
+        failed.add(id);
+        return old;
+      }
     }));
-    next.push(...rows);
+    trips.push(...rows.filter(Boolean));
   }
-  return next;
+  return {trips,ids,failed};
+}
+export async function listTrips(previous) {
+  return (await directory(previous,{strict:true})).trips;
 }
 export async function createTrip(t) {
   await request('books/'+t.id,'POST',{trip:sharedData(t),me:t.me});
