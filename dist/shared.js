@@ -91,9 +91,11 @@ export function mergeTrip(base, local, remote) {
   if(duplicates.length) conflicts.push('疑似重复转账');
   // Titles are optional. Equal financial details with one generic label
   // call for a decision, never automatic removal of an equal second receipt.
-  const expenseKey = e=>JSON.stringify([e.kind || 'expense',e.refundOf,e.payer,e.date,e.amount,
+  // A missing charge can be entered by hand just after midnight while a
+  // second person restores yesterday's receipt. Ask only on a new collision.
+  const expenseKey = (e,offset=0)=>JSON.stringify([e.kind || 'expense',e.refundOf,e.payer,Date.parse(e.date)/86400000+offset,e.amount,
     Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
-  const repeatedExpenses = matches('expenses',expenseKey,[0],(a,b)=>{
+  const repeatedExpenses = matches('expenses',expenseKey,[0,-1,1],(a,b)=>{
     const first=nicknameKey(a.title),second=nicknameKey(b.title);
     const fallback=a.kind==='refund'?'退款':'支出';
     return first===second || !first || !second || first===fallback || second===fallback;

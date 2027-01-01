@@ -151,6 +151,11 @@ function verifyEditContext(base,local,remote) {
       if (key==='expenses' && !next.has(id)) {
         // A settlement involving a person on this receipt can reverse the
         // apparent debt. The user did not see that payment when confirming.
+        // Two intervening revisions can hide a delete followed by undo,
+        // even when the receipt looks exactly as it did in the stale form.
+        if (remote.sync.revision>base.sync.revision+1 && remote.expenses.some(e=>e.id===id)) {
+          throw new Error('旅程已多次更新。请重新核对这笔记录，再决定是否删除。');
+        }
         const row=old.get(id);
         const people=new Set([row.payer,...Object.keys(row.shares).filter(k=>row.shares[k]>0)]);
         const related=t=>t.transfers.filter(p=>people.has(p.from) || people.has(p.to));

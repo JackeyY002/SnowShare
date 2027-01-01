@@ -900,6 +900,7 @@ function deleteExpense(id) {
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   const warning=trip().transfers.length?'已记转账会保留，可能需要反向结算。':'将从整趟旅程删除这笔记录。';
+  const hint=splitHints(trip()).get(id);
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
     warning+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
@@ -910,7 +911,7 @@ function deleteExpense(id) {
       // No replay, simultaneous deletion or merge can grant a stale undo.
       if (written && restoreExpense && index>=0 && !document.hidden && visible===pageChange &&
           after.id===before.id && after.me===before.me && after.sync.revision===before.sync.revision+1) {
-        offerRestore(item,index,after.sync.revision);
+        offerRestore(item,index,after.sync.revision,hint);
       }
     });
   returnToEditor=editor;
@@ -919,13 +920,17 @@ function deleteExpense(id) {
 // Keep the last removal only in this view. Rendering another screen, opening
 // another editor or leaving the foreground discards the only action holding it.
 function dismissRestore() { $('#removed-expense')?.remove(); }
-function offerRestore(row,index,revision) {
+function offerRestore(row,index,revision,hint) {
   const region=$('#expenses-region, .balances');
   if (!region) return;
   const panel=document.createElement('div'), operation={};
   const book=viewId, me=trip().me, owner=profile.account;
+  // The previous success message may still cover the action on a short screen.
+  clearTimeout(toastTimer);
+  $('#toast').classList.remove('visible');
+  $('#toast').textContent='';
   panel.id='removed-expense';
-  panel.innerHTML=`<span role="status">已删除 ${money(signed(row))}</span>
+  panel.innerHTML=`<span role="status">已删除 ${money(signed(row))}<small>${row.date}${hint?' · '+esc(hint):''}</small></span>
     <button type="button" class="text-button" id="restore-expense">撤销删除</button>`;
   const near=focusAfterClose?.nearby?.map(q=>$(q)).find(el=>el && !el.hidden);
   if (near) near.before(panel);else region.prepend(panel);
@@ -952,7 +957,7 @@ function offerRestore(row,index,revision) {
       button.textContent='核对撤销';
     }
   });
-  requestAnimationFrame(()=>{if (panel.isConnected) panel.scrollIntoView({block:'nearest',behavior:'instant'});});
+  requestAnimationFrame(()=>{if (panel.isConnected) button.scrollIntoView({block:'nearest',behavior:'instant'});});
 }
 
 // Suspend only the open form. Neither an account switch nor a lost journey
