@@ -622,10 +622,12 @@ function confirmSettlement(index) {
   confirmModal(p?'确认已转账':'补记转账',parties,async()=>{
     const amount=toCents($('#transfer-amount').value, 1_000_000_000_000);
     const from=p?.from || $('#paid-by').value, to=p?.to || $('#paid-to').value;
-    const date=recordedDay();
-    if(!validDate(date)) throw new Error('请填写转账日期。');
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
+    // Invalid local input has not started a payment. Pin the date only for
+    // a valid attempt, then keep it across any late or missing response.
+    const date=recordedDay();
+    if(!validDate(date)) throw new Error('请填写转账日期。');
     if (p && !intent.pending) {
       intent.suggestion=p;
       const latest=await readTrip(t.id);
