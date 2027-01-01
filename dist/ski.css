@@ -268,3 +268,24 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .payment .pill {flex-shrink:0}
   .person-name,.parties b,.value,.payment .txn-title {min-width:0;overflow-wrap:anywhere}
 }
+
+/* Text zoom can leave less room than even a small phone at normal size. */
+.home,.welcome,.hero,.balances,#expenses-region {container-type:inline-size}
+.profile-button {min-width:44px;justify-content:flex-end}
+.profile-badge {line-height:1}
+@container (max-width:17em) {
+  .brand span,.profile-button>span:last-child,.journey .summit {display:none}
+  .profile-badge {width:max(36px,1.4em);height:max(36px,1.4em)}
+  .journey {grid-template-columns:minmax(0,1fr) auto}
+  .journey-about,.journey-balance {grid-column:1}
+  .journey>.icon {grid-column:2}
+  .hero-main {flex-wrap:wrap}
+  .balance-row .avatar,.expense-row .avatar {display:none}
+  .expense-row,.balance-row,.payment {flex-wrap:wrap;gap:6px}
+  .expense-row .txn-title,.payment :is(.parties,.txn-title) {flex-basis:100%}
+  .payment .value,.expense-row .value {max-width:100%}
+  .payment button {margin-left:auto}
+  .balance-row .value {max-width:56%}
+  .section-header,.under-form,.totals {flex-wrap:wrap}
+  .totals button {text-align:left}
+}

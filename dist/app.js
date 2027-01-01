@@ -208,8 +208,8 @@ function journeys() {
           <p class="hint">旅程保存在你的账号里，登录后可在其他设备继续记账。</p>${create}</div>
       </div>`;
   return `<main id="main" class="home${state.trips.length?'':' first-trip'}">
-    <header class="account-bar">${brand()}<button data-action="account" class="profile-button">
-      <span class="profile-badge">${esc(Array.from(profile.nickname)[0])}</span><span>${esc(profile.nickname)}</span></button></header>
+    <header class="account-bar">${brand()}<button data-action="account" class="profile-button" aria-label="我的账号，${esc(profile.nickname)}">
+      <span aria-hidden="true" class="profile-badge">${esc(Array.from(profile.nickname)[0])}</span><span>${esc(profile.nickname)}</span></button></header>
     ${notices()}
     ${inviteHint?'<p class="storage-warning">请重新打开朋友发来的邀请链接，选择你的名字。</p>':''}
     ${hasOld?`<aside class="legacy">发现旧版账本<button class="text-button" data-action="migrate">迁移到云端</button></aside>`:''}
