@@ -1,0 +1,77 @@
+// Two alternating cars and a changing overnight roster, no saved groups.
+import {BUILD_VERSION} from '../dist/version.js';
+import {assert,run,url,device,register,newBook,expense,save,action,click,close,ready,fit,shot,inspect,latest,bookId} from './cloud-fixture.mjs';
+const before=BUILD_VERSION.version==='2.3.3';
+const names=['安','博','晨','冬','玉','林','Lin Zhang','Mia','George','阿东','雪松','小满'];
+const all=names.map((_,i)=>i),A=[0,2,4,6,8,10],B=[1,3,5,7,9,11],hotel=all.slice(0,8),changed=[0,2,4,6,8,11];
+const selected=p=>p.locator('input[name=participant]').evaluateAll(nodes=>nodes.flatMap((n,i)=>n.checked?[i]:[]));
+const open=async p=>{await click(p,'#more-people');await p.waitForSelector('[data-use-roster]');};
+const add=async(p,amount,title,ids)=>{await expense(p,amount,title,null,ids);await save(p);};
+await run(async()=>{
+  const p=await device('twelve',390);
+  await p.goto(url);await register(p,names[0]);await newBook(p,'两车去雪场',names.slice(1).join('、'));
+  await expense(p,'12','',null);assert.deepEqual(await selected(p),all);
+  assert(!await p.locator('#same-people, #more-people').count());await save(p);
+  await add(p,'64.07','加油',A);
+  await action(p,'add-expense');assert(!await p.locator('#more-people').count());
+  await click(p,'#same-people');assert.deepEqual(await selected(p),A);
+  await p.fill('#expense-amount','1.99');await save(p);
+  await add(p,'61.30','加油',B);
+  await add(p,'8.47','停车',B);
+  await add(p,'388','第一晚',hotel);
+  await add(p,'120','全体晚饭',all);
+  await expense(p,'73.01','返程高速',3);
+  assert.deepEqual(await selected(p),all);
+  await fit(p);await shot(p,'two-cars');
+  let taps=0;
+  if(before){
+    assert.match(await p.innerText('#same-people'),/8 人/);
+    for(const i of B){await p.locator('.participant').nth(i).click();taps++;}
+  }else{
+    await open(p);taps++;
+    const options=p.locator('[data-use-roster]');assert.equal(await options.count(),3);
+    const text=await options.allInnerTexts();
+    assert.match(text[0],/第一晚/);assert.match(text[0],/未参与/);
+    assert.match(text[1],/停车/);assert.match(text[1],/小满/);assert(!text[1].includes('雪松'));
+    assert.match(text[2],/雪松/);assert(!text[2].includes('小满'));
+    assert.deepEqual(await selected(p),all);await fit(p);await shot(p,'all-lists');
+    await options.nth(2).click();taps++;
+  }
+  assert.deepEqual(await selected(p),A);await fit(p);await shot(p,'selected-car');
+  assert.equal(await p.inputValue('#expense-amount'),'73.01');
+  assert.equal(await p.inputValue('#expense-title'),'返程高速');
+  assert.equal(await p.locator('#expense-payer').evaluate(e=>e.selectedIndex),3);
+  await save(p);await p.reload();await p.waitForSelector('.journey');const id=await bookId(p);
+  const t=await latest(p,id);const ids=t.members.map(m=>m.id);const last=t.expenses.at(-1);
+  assert.equal(last.amount,7301);assert.equal(last.payer,ids[3]);assert.equal(last.title,'返程高速');
+  assert.deepEqual(last.shares,Object.fromEntries(A.map((n,i)=>[ids[n],i===5?1216:1217])));
+  console.log('A after B twice, lodging and dinner, roster taps',taps,'six riders, 7301 cents, payer outside car');
+  await inspect(p);
+  if(before)return;
+  await click(p,'[data-edit-expense="'+last.id+'"]');assert(!await p.locator('#same-people, #more-people').count());await close(p);
+  await add(p,'73.01','返程高速',changed);
+  await p.setViewportSize({width:320,height:440});await p.evaluate(()=>document.documentElement.style.fontSize='200%');
+  await action(p,'add-expense');await p.fill('#expense-amount','0.03');await fit(p);
+  await open(p);await fit(p);await shot(p,'large-options');
+  const options=p.locator('[data-use-roster]');const text=await options.allInnerTexts();
+  assert.equal(text.length,3);for(const label of text.slice(0,2))assert.match(label,/返程高速/);
+  assert.match(text[0],/小满/);assert.match(text[1],/雪松/);
+  assert(await options.evaluateAll(rows=>rows.every(n=>n.scrollWidth<=n.clientWidth+1)));
+  await p.keyboard.press('Escape');await ready(p);
+  assert(!await p.isVisible('[data-use-roster]'));assert(await p.isVisible('#expense-amount'));
+  assert.equal(await p.inputValue('#expense-amount'),'0.03');assert.deepEqual(await selected(p),all);
+  await click(p,'#same-people');assert.deepEqual(await selected(p),changed);
+  await open(p);await options.nth(1).click();assert.deepEqual(await selected(p),A);await fit(p);
+  await save(p);
+  const fresh=await latest(p,id);
+  const small=fresh.expenses.at(-1);assert.equal(small.amount,3);
+  assert.deepEqual(small.shares,Object.fromEntries(A.map((n,i)=>[ids[n],i<3?1:0])));
+  await action(p,'add-expense');assert.deepEqual(await selected(p),all);
+  await click(p,'#same-people');assert.deepEqual(await selected(p),A);
+  await p.locator('.participant').nth(11).click();await p.locator('.participant').nth(10).click();
+  assert.deepEqual(await selected(p),changed);
+  await click(p,'#toggle-all');assert.deepEqual(await selected(p),all);
+  await p.fill('#expense-amount','22');await save(p);await inspect(p);
+  assert.equal(Object.keys((await latest(p,id)).expenses.at(-1).shares).length,12);
+  console.log('PASS late name differentiator, escaped without lost input, one-tap latest, 3 zero-cent riders, manual change, 12 default');
+});
