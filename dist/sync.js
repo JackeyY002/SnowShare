@@ -138,7 +138,8 @@ function verifyEditContext(base,local,remote) {
   for (const t of [base,local,remote]) {
     for (const e of t.expenses) if (e.refundOf) linked.add(e.refundOf);
   }
-  if (!linked.size && same(base.members,remote.members)) return;
+  const removing=local.expenses.length<base.expenses.length;
+  if (!linked.size && !removing && same(base.members,remote.members)) return;
   const before=new Map(base.members.map(m=>[m.id,nicknameKey(m.name)]));
   const after=new Map(remote.members.map(m=>[m.id,nicknameKey(m.name)]));
   // Check names on both sides of every edited record, including reversals.
@@ -147,6 +148,16 @@ function verifyEditContext(base,local,remote) {
     const next=new Map(local[key].map(row=>[row.id,row]));
     for (const id of new Set([...old.keys(),...next.keys()])) {
       if (same(old.get(id),next.get(id))) continue;
+      if (key==='expenses' && !next.has(id)) {
+        // A settlement involving a person on this receipt can reverse the
+        // apparent debt. The user did not see that payment when confirming.
+        const row=old.get(id);
+        const people=new Set([row.payer,...Object.keys(row.shares).filter(k=>row.shares[k]>0)]);
+        const related=t=>t.transfers.filter(p=>people.has(p.from) || people.has(p.to));
+        if (!same(related(base),related(remote))) {
+          throw new Error('有人刚更新了相关转账。支出未删除，请关闭后核对最新余额。');
+        }
+      }
       const source=old.get(id)?.refundOf || next.get(id)?.refundOf || (linked.has(id) && id);
       if (key==='expenses' && source) {
         // A cash refund uses the original roster and the amount still due.

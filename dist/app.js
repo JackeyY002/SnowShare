@@ -897,9 +897,10 @@ function deleteExpense(id) {
   if (trip().expenses.some(e=>e.refundOf===id)) return formError('这笔支出已有退款。请先删除对应退款。');
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
+  const warning=trip().transfers.length?'已记转账会保留，可能需要反向结算。':'将从整趟旅程删除这笔记录。';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
-    '将删除已保存的记录。'+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
+    warning+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
     ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
   returnToEditor=editor;
 }
