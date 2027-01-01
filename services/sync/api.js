@@ -286,6 +286,7 @@ export async function handleApi(request, db, bucket) {
   if (method === 'DELETE') {
     if (!owner) return missing();
     if (row.invite || claimed.length>1) return error(409,'请先停止共享，再删除这趟旅程。');
+    if (!bucket && prior.expenses.some(e=>e.photo)) return error(503,'小票存储暂不可用，请稍后再删除旅程。');
     const [,deleted] = await db.batch([
       query('INSERT INTO retired_journeys(id) SELECT id FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev),
       query('DELETE FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev)
@@ -319,7 +320,7 @@ export async function handleApi(request, db, bucket) {
     receipts[rev+1]=input.writeId;
     expenseCounts[rev+1]=prior.expenses.length;
     const images=await stagePhoto(bucket,id,prior,trip,bytes,headers.get('x-snowshare-remove'));
-    if (images.error) return error(422,images.error);
+    if (images.error) return reply(images,422);
     const photoKeys=Object.keys(images.current).length ? images.current : undefined;
     const updated=JSON.stringify({...trip,receipts,expenseCounts,undoTitle,photoKeys});
     const result = await query('UPDATE journeys SET body=?,revision=revision+1,modified=? WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM journey_access WHERE journey=? AND account=?)',

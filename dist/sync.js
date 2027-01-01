@@ -69,7 +69,7 @@ export async function request(path, method='GET', data, key, writeId, file={}) {
     throw expired();
   }
   if (!result.ok) throw Object.assign(new Error(payload?.error || '无法完成，请稍后重试。'),
-    {status:result.status,unknown:method!=='GET' && result.status>=500});
+    {status:result.status,photoRetry:payload?.photoRetry===true,unknown:method!=='GET' && result.status>=500});
   if (path==='account' && payload.account) account=payload.account;
   return payload;
 }
@@ -336,7 +336,12 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       // 412 also stops old pages. Keep any previously uncertain write
       // across a failed lookup: its first copy could still be in flight.
       const conflict=err.status===409 || err.status===412;
-      if (!conflict || !retrying) intent.pending=null;
+      if (!retrying) intent.pending=null;
+      if (!conflict && retrying) {
+        // The previous PUT may still be uploading. A rejected second attempt
+        // cannot establish that the first was rejected too.
+        throw Object.assign(new Error('上次保存仍待核对。请保留本页，稍后再次核对。'),{unknown:true});
+      }
       if (!conflict) throw err;
     }
     const {trip:remote,applied}=await snapshot(base.id,writeId);

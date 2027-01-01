@@ -65,7 +65,7 @@ export function attachExtras(form,existing,read) {
     remove.hidden=!photo;
     reset.hidden=!original || photo===original;
     choose.textContent=photo?'换照片':'选照片';
-    choose.disabled=take.disabled=!read;
+    if (!read) choose.disabled=take.disabled=true;
     status.classList.toggle('photo-failed',!!failure);
     status.textContent=failure || (!read?'页面已更新，请刷新后添加小票。':
       busy?'正在处理照片…':blob?'已选照片，点保存才会上传。':
@@ -90,7 +90,15 @@ export function attachExtras(form,existing,read) {
     clear();
     labels();
   }
+  function clearPickWarning(){
+    const warning=form.closest('dialog')?.querySelector('#form-error');
+    if (warning?.hasAttribute('data-photo')) {
+      warning.classList.remove('visible');
+      delete warning.dataset.photo;
+    }
+  }
   function changed(){
+    clearPickWarning();
     form.dispatchEvent(new Event('input',{bubbles:true}));
     labels();
   }
@@ -138,7 +146,7 @@ export function attachExtras(form,existing,read) {
   function select(token){
     hide();failure='';failedPick=false;photo=token;blob=null;changed();
   }
-  find('skip-photo').onclick=()=>{failedPick=false;failure='';labels();};
+  find('skip-photo').onclick=()=>{failedPick=false;failure='';clearPickWarning();labels();};
   remove.onclick=()=>select(undefined);
   reset.onclick=()=>select(original);
   preview.onclick=()=>{
@@ -150,10 +158,10 @@ export function attachExtras(form,existing,read) {
   details.ontoggle=()=>{ if (!details.open) hide(); };
   labels();
   return {hide,collect(row){
-    if (busy) throw new Error('正在处理照片，请稍后再保存。');
+    if (busy) throw Object.assign(new Error('正在处理照片，请稍后再保存。'),{photoRetry:true});
     if (failedPick) {
       details.open=true;
-      throw new Error('这次照片未选好。请重新选择或取消这次选图。');
+      throw Object.assign(new Error('这次照片未选好。请重新选择或取消这次选图。'),{photoRetry:true});
     }
     row.note=note.value;
     if (photo) row.photo=photo;
