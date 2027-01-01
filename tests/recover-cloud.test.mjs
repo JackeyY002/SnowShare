@@ -100,3 +100,19 @@ test('文件导入不影响原旅程，断点重试与重新选同文件均不�
   assert.deepEqual(restored.find(t=>t.id===original.id),original);
   for(const b of backup.trips)verify(b,restored.find(t=>t.name===b.name+'（导入）'));
 });
+
+test('满额时先认出本账号变更过的同一副本，跳过后继续核对其余已存在的旅程',async t=>{
+  const {account,data}=await setup(t);
+  for(let i=0;i<98;i++)await createTrip({...data.trips[0],id:randomUUID()});
+  const previous=[];
+  await restoreBackup(account,data,entry=>previous.push(entry));
+  assert.equal(previous.length,2);
+  const first=previous[0];
+  await request('books/'+first.id,'PUT',{trip:{...sharedData(first),name:'已改名'},revision:first.sync.revision,writeId:randomUUID()});
+  const checked=[],skipped=[];
+  await restoreBackup(account,data,entry=>checked.push(entry.id),i=>skipped.push(i));
+  assert.deepEqual(skipped,[1]);assert.deepEqual(checked,[previous[1].id]);
+  const books=(await request('books')).books;assert.equal(books.length,100);
+  assert.equal((await request('books/'+first.id)).trip.name,'已改名');
+  await assert.rejects(createTrip({...data.trips[0],id:randomUUID()}),e=>e.status===422);
+});

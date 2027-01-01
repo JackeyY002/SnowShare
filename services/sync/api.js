@@ -136,7 +136,9 @@ export async function handleApi(request, db) {
     ]);
     if (changed(added)) return reply({id},201);
     const prior = await query('SELECT body FROM journeys WHERE id=? AND owner=?',id,account).first();
-    if (prior?.body === body) return reply({id});
+    // An edited copy already belongs to this account. Checking it again
+    // cannot use another slot, even if the last import filled the directory.
+    if (prior) return prior.body===body ? reply({id}) : stale();
     return await canJoin() ? stale() : full();
   }
   // Read the claimed names and the version from the same database snapshot.
