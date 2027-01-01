@@ -41,7 +41,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       </div>
       <div class="people-heading">
         <span>${fixed ? '原分摊' : '分给谁'} <span id="split-count"></span></span>
-        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)} · ${previous.length} 人</span></button>` : ''}
+        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单，共 ${previous.length} 人">沿用<span class="reuse-title">${esc(previousName)} ·</span><span>${previous.length} 人</span></button>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
       <div id="split-preview" role="status" aria-atomic="true" hidden></div>
@@ -56,7 +56,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       ${existing?.note?`<p class="hint old-note">${esc(existing.note)}</p>`:''}
     </form>`,
     `${existing ? `<button class="delete-button" data-delete-expense="${id}">删除</button>` : ''}
-     <button class="button primary save-expense" type="submit" form="expense-form">保存</button>`);
+     <button class="button primary save-expense" type="submit" form="expense-form">保存<span class="save-count"></span></button>`);
 
   const form = $('#expense-form');
   const input = $('#expense-amount');
@@ -77,7 +77,10 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   function preview() {
     let shares = {};
     try { shares = calculate(); } catch { /* Show validation when saving, not while typing. */ }
-    $('#split-count').textContent = `· ${selected.size} 人`;
+    const count='· '+selected.size+' 人';
+    $('#split-count').textContent=count;
+    const saveCount=$('.save-count');
+    if (saveCount) saveCount.textContent=count;
     if (toggle) {
       const all=selected.size===people.length;
       toggle.textContent=all?'清空':'全选';

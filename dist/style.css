@@ -215,8 +215,31 @@ input#expense-title:focus {box-shadow:inset 0 -2px var(--blue);border-radius:0}
 .join-note {margin-top:16px}
 .pick-again {padding:24px}
 .pick-again p {margin:10px 0 20px}
-#same-people {max-width:42%;white-space:nowrap}
-#same-people span {overflow:hidden;text-overflow:ellipsis}
+#same-people {max-width:46%;gap:4px;white-space:nowrap}
+.reuse-title {overflow:hidden;text-overflow:ellipsis}
+.save-count {display:none}
+@media(max-height:589px) {
+  .save-count {display:inline}
+}
+@media(max-width:600px) {
+  dialog:has(:is(#expense-amount,#expense-title):focus) .save-count {display:inline}
+}
+.modal-body {container-type:inline-size}
+@container (max-width:19em) {
+  #same-people .reuse-title {display:none}
+}
+@container (max-width:17em) {
+  .payer-row {gap:8px}
+  .payer-row label {flex:none}
+  .payer-row select {max-width:calc(100% - 3.5rem)}
+  .people-heading {flex-wrap:wrap}
+  .people-heading>span {flex:1 0 auto}
+  .people-heading:has(#same-people)>span {flex-basis:100%}
+  #same-people {margin-right:auto;max-width:none}
+  .participant .avatar {display:none}
+  .participant .share-value {max-width:49%}
+  .pick-people {grid-template-columns:1fr}
+}
 .personal-summary .bill-totals {margin-top:10px;color:var(--muted);font-size:.875rem}
 @media(max-width:460px) {
   .field-row {grid-template-columns:1fr;gap:0}
