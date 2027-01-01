@@ -1,5 +1,5 @@
 import { validateState } from '../../dist/ledger.js';
-import { sharedData, nicknameKey } from '../../dist/shared.js';
+import { sharedData, nicknameKey, same } from '../../dist/shared.js';
 
 const maxSize = 512 * 1024;
 const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -39,6 +39,16 @@ function verified(trip, id, me, old) {
   try {
     const clean = sharedData(trip);
     validateState({ version: 1, active: id, trips: [{ ...clean, id, me }] });
+    if (old && old.expenses.some(e=>e.refundOf)) {
+      const previous=new Map(old.expenses.map(e=>[e.id,e]));
+      const protectedIds=new Set(clean.expenses.map(e=>e.refundOf).filter(Boolean));
+      for (const e of clean.expenses) {
+        const prior=previous.get(e.id);
+        if (!prior) continue;
+        if (prior.refundOf!==e.refundOf || (protectedIds.has(e.id) &&
+            (prior.amount!==e.amount || !same(prior.shares,e.shares)))) return null;
+      }
+    }
     const before = new Map(old?.members.map(m => [m.id, nicknameKey(m.name)]));
     const seen = new Map();
     for (const m of clean.members) {
