@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { demoState, uid } from '../dist/ledger.js';
+import { allocate, demoState, uid } from '../dist/ledger.js';
 import { sharedData } from '../dist/shared.js';
 import { openDatabase } from '../services/sync/database.mjs';
 import { handleApi } from '../services/sync/api.js';
@@ -257,5 +257,37 @@ for(const key of ['expenses','transfers'])for(const path of ['back-cancelled','b
       assert(!actual.some(item=>item.id===local.id));
       if(path!=='both-third')assert.equal(flags.attempts,attempts);
     }
+  });
+}
+
+for (const field of ['expenses','transfers']) for(const keep of [true,false]) for(const when of ['earlier','during','unrelated']){
+  test(field+' compare with existing ID, '+when+', keep='+keep,async t=>{
+    const {base,expense,payment,write}=await setup(t);
+    const local=field==='expenses'?{...expense,title:'支出',amount:8401,shares:allocate(8401,['p1','p2','p3'])}:payment;
+    const original={...local,id:uid()};
+    const change=e=>{
+      e.amount--;
+      if(e.shares)e.shares=allocate(e.amount,Object.keys(e.shares));
+    };
+    if(when!=='earlier')change(original);
+    await write(t=>t[field].push(original));
+    const viewed=await readTrip(base.id);
+    const input={...viewed,[field]:[...viewed[field],local]};
+    const first={...local,id:uid()};
+    await write(t=>t[field].push(first));
+    const intent={};
+    const save=()=>saveTrip(viewed,input,intent,true);
+    await assert.rejects(save,e=>e.comparison?.row.id===first.id);
+    intent.comparison.keep=keep;
+    await write(t=>{
+      if(when==='during')t[field][0]={...local,id:original.id};
+      else if(when==='unrelated')change(t[field][0]);
+      else t.name='另一晚';
+    });
+    if(when==='during')await assert.rejects(save,/相似记录|重新核对/);
+    else await save();
+    const fresh=await readTrip(base.id);
+    assert.equal(fresh[field].length,keep&&when!=='during'?3:2);
+    assert.equal(fresh[field].filter(e=>e.id===local.id).length,keep&&when!=='during'?1:0);
   });
 }

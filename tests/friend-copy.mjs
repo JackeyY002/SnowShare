@@ -12,11 +12,21 @@ await run(async()=>{
   async function copy(n){
     await click(a,'.balance-row:nth-of-type(3)');await a.waitForSelector('#copy-bill');
     await fit(a);await shot(a,'single-bill-'+n);
+    const cover=await a.evaluate(()=>getComputedStyle(document.querySelector('dialog'),'::backdrop').backgroundColor);
+    console.log('personal background',cover);
+    if(BUILD_VERSION.version!=='2.3.1')assert(/^rgb\(/.test(cover) && cover!=='rgba(0, 0, 0, 0)');
     await click(a,'#copy-bill');
     const msg=await a.evaluate(()=>navigator.clipboard.copy);
     assert.match(msg,/晨的账单/);assert.match(msg,/晨的租具/);
     assert(!/私下昵称|与晨无关|join=|https?:|@|记录编号/.test(msg));
     assert(msg.includes('截至'));
+    if(n==='paid'){
+      await a.evaluate(()=>navigator.clipboard.writeText=async()=>{throw Error('denied');});
+      await click(a,'#copy-bill');await a.waitForSelector('#personal-copy');
+      assert(!/私下昵称|与晨无关|join=|https?:|@/.test(await a.inputValue('#personal-copy')));
+      assert.equal(await a.evaluate(()=>getComputedStyle(document.querySelector('dialog'),'::backdrop').backgroundColor),cover);
+      await shot(a,'personal-fallback');
+    }
     await close(a);return msg;
   }
   const owed=await copy('initial');
