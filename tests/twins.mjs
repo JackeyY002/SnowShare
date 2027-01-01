@@ -9,6 +9,32 @@ const confirmNavigation=p=>p.evaluate(()=>{
   return event.defaultPrevented;
 });
 await run(async()=>{
+  {
+    const p=await device('personal-edit',390);
+    await p.goto(url);await register(p,'安');await newBook(p,'从个人账单编辑','博');
+    await expense(p,'18','',null);await save(p);
+    const original=await p.getAttribute('[data-edit-expense]','data-edit-expense');
+    await net(p,[900,-900]);await click(p,'[data-bill]');await click(p,'#modal [data-edit-expense]');
+    await p.fill('#expense-amount','24');let calls=0;
+    await p.route('**/api/books/*',async r=>{
+      if(r.request().method()!=='PUT')return r.fallback();
+      calls++;assert((await r.fetch()).ok());return r.abort();
+    });
+    await click(p,'.save-expense');await p.waitForSelector('#form-error.visible');
+    await save(p);assert.equal(calls,1);await p.unroute('**/api/books/*');
+    const missing=/不存在/.test(await p.innerText('#toast'));
+    console.log('personal bill editing reported missing despite successful save',missing);
+    await shot(p,'edit-via-bill');
+    assert.equal(missing,BUILD_VERSION.version==='2.2.4');
+    if(!missing){
+      assert.equal(await p.getAttribute('[data-reconciled]','data-edit-expense'),original);
+      assert.match(await p.innerText('[data-reconciled]'),/24\.00/);
+    }
+    await p.reload();await p.waitForSelector('.journey');const id=await bookId(p);
+    const t=await latest(p,id);assert.deepEqual(t.expenses.map(e=>[e.id,e.amount]),[[original,2400]]);
+    await net(p,[1200,-1200]);await inspect(p);await p.context().close();
+    console.log('PASS original ID from personal bill, one charge 2400 cents, one PUT');
+  }
   for(const mode of ['edit-original','delete-original','delete-pending']){
     const a=await device('a-'+mode,390),b=await device('b-'+mode,320);
     await a.goto(url);await register(a,'安');await newBook(a,'同日两张停车费','博、晨');
