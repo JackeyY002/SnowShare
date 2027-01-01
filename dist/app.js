@@ -556,16 +556,47 @@ function namesError(names) {
   }
 }
 
-async function createBook(others,{id,ids,day}) {
+async function createBook(others,pending) {
+  const {id,ids,day}=pending;
   const name=$('#trip-name').value.trim(), me=$('#my-name').value.trim();
-  if (!name) throw new Error('请填写旅程名称。');
-  if (!me) throw new Error('请填写你的昵称。');
-  const names=[me,...others];
-  const issue=namesError(names);
-  if (issue) throw new Error(issue);
-  if (knownIds.size>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
-  const members=names.map((name,i)=>({id:ids[i]??=uid(),name}));
-  const created=await createTrip({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
+  const names=[me,...others], input=JSON.stringify([name,...names]);
+  let created;
+  // Reading a previously submitted ID must also work when this was trip 100.
+  if (pending.submitted) {
+    try {created=await readTrip(id);}
+    catch(err) {
+      if (err.status!==404) throw err;
+      if (pending.confirmed || knownIds.has(id)) {
+        throw new Error('这趟旅程已不在当前账号中，未重新创建。请返回列表核对。');
+      }
+    }
+    if (created) {
+      if(!created.sync.owner)throw new Error('无法确认是你创建的旅程，请返回列表核对。');
+      pending.confirmed=true;
+      if(input!==pending.submitted && input!==pending.warned){
+        pending.warned=input;
+        $('#create-trip').textContent='打开已建旅程';
+        throw new Error('「'+created.name+'」已创建。后改的输入尚未保存，请打开原旅程再修改。');
+      }
+    }
+  }
+  if (!created) {
+    if (!name) throw new Error('请填写旅程名称。');
+    if (!me) throw new Error('请填写你的昵称。');
+    const issue=namesError(names);
+    if (issue) throw new Error(issue);
+    if (knownIds.size>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
+    const members=names.map((name,i)=>({id:ids[i]??=uid(),name}));
+    try {
+      created=await createTrip({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]},pending);
+    } catch(err) {
+      if (err.status===401 || !profile || (!pending.confirmed && !err.unknown)) throw err;
+      pending.submitted??=input;
+      edited=true;
+      $('#create-trip').textContent='核对并重试';
+      throw new Error(pending.confirmed?'旅程已创建。请联网后核对并打开。':'还不能确认是否已创建。请保留本页，联网后核对并重试。');
+    }
+  }
   applyTrip(created);
   closeModal();
   enterJourney(id);
