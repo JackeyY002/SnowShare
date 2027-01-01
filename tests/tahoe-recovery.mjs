@@ -9,7 +9,7 @@ import {openDatabase} from '../services/sync/database.mjs';
 import {handleApi} from '../services/sync/api.js';
 
 const baseline='05a2bbfcf85e80cf84ecf19a6f19e86cd8b3cc33';
-async function priorService(){
+export async function priorService(){
   // Resolve the entire old service from its own commit, including both pure modules.
   const read=path=>execFileSync('git',['show',baseline+':'+path],{encoding:'utf8'});
   const asModule=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
