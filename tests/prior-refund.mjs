@@ -19,15 +19,21 @@ const start=async(p,amount='60',recipient='p2')=>{
   await click(p,'.save-expense');
 };
 await run(async()=>{
-  for(const scenario of ['same','different','other','remove','amend','lost','linked','partial','namesake']){
+  const oddBefore=BUILD_VERSION.version==='2.6.4';
+  const overlap=['penny','penny-again','penny-old','penny-order'];
+  for(const scenario of oddBefore?['penny']:['same','different','other','remove','amend','lost','linked','partial','namesake',...overlap]){
+    const penny=overlap.includes(scenario);
     const login='legacy-'+scenario;
-    const prior=scenario==='linked'?{...old,refundOf:'stay',mode:'custom'}:scenario==='namesake'?
+    const prior=scenario==='penny-order'?{...old,amount:6001,shares:{p2:2001,p1:2000,p3:2000}}:
+      penny?{...old,amount:6001,mode:'custom',shares:{p1:2001,p2:2000,p3:2000},
+      ...(scenario==='penny-old'?{}:{refundOf:source.id})}:scenario==='linked'?{...old,refundOf:'stay',mode:'custom'}:scenario==='namesake'?
       {...old,shares:{p1:2000,p2:2000,p4:2000}}:old;
     const use=await seedBooks(login,1,{...demo,members,expenses:[source,prior],transfers});
     const p=await device(login,360);await p.goto(url);await p.waitForSelector('.journey');
     const id=await bookId(p),path='books/'+id,read=async()=>(await use(path)).trip;await click(p,'.journey');
-    assert.equal(total(await read()),24000);
-    if(scenario!=='namesake')assert.deepEqual(nets(await read()),initial);
+    assert.equal(total(await read()),penny?23999:24000);
+    const oneCredit=scenario==='penny-order'?[2000,-4000,2000,0]:[2001,-4001,2000,0];
+    if(scenario!=='namesake')assert.deepEqual(nets(await read()),penny?oneCredit:initial);
     let puts=0;
     await p.route('**/api/books/*',async r=>{
       if(r.request().method()!=='PUT')return r.fallback();
@@ -35,7 +41,12 @@ await run(async()=>{
       if(scenario==='lost' && puts===1){assert((await r.fetch()).ok());return r.abort();}
       return r.fallback();
     });
-    await start(p,scenario==='partial'?'60.01':'60',scenario==='other'?'p4':'p2');
+    await start(p,scenario==='partial'||penny?'60.01':'60',scenario==='other'?'p4':'p2');
+    if(oddBefore){
+      await modalClosed(p);const t=await read();assert.equal(total(t),17998);
+      assert.deepEqual(nets(t),[4001,-8001,4000,0]);
+      console.log('BEFORE matching linked cents skipped comparison',total(t),nets(t),'count',puts);break;
+    }
     if(before){
       await modalClosed(p);
       const t=await read();assert.deepEqual(nets(t),doubled);assert.equal(total(t),18000);
@@ -62,7 +73,7 @@ await run(async()=>{
       assert.equal(await p.inputValue('#expense-amount'),'60');
       console.log('PASS stale selection',scenario);await inspect(p);await p.context().close();continue;
     }
-    const both=['different','lost'].includes(scenario);
+    const both=['different','lost','penny-again'].includes(scenario);
     await click(p,both?'#compare-both':'#compare-existing');
     if(scenario==='lost'){await p.waitForSelector('#form-error.visible');await save(p);}
     await modalClosed(p);await ready(p);
@@ -70,7 +81,10 @@ await run(async()=>{
     assert.equal(puts,both?1:0);assert.equal(t.expenses.length,both?3:2);
     assert.deepEqual(t.expenses.slice(0,2),[source,prior]);assert.deepEqual(t.transfers,transfers);
     if(both){assert.equal(t.expenses[2].refundOf,source.id);assert.equal(t.expenses[2].payer,'p2');}
-    assert.equal(total(t),both?18000:24000);await net(p,both?doubled:initial);
+    if(penny){
+      assert.equal(total(t),both?17998:23999);await net(p,both?[4001,-8001,4000,0]:oneCredit);
+      if(both)assert.deepEqual(t.expenses[2].shares,{p1:2000,p2:2001,p3:2000});
+    }else{assert.equal(total(t),both?18000:24000);await net(p,both?doubled:initial);}
     await inspect(p);await p.context().close();
     console.log('PASS',scenario,total(t),nets(t),'writes',puts);
   }

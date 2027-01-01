@@ -104,3 +104,13 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 ### SKI-009
 
 `node tests/night-journey.mjs --check` 预演 12 人两车、两晚入住不同、浏览器冻结、另一人继续记账、回执丢失、身份和两轮结清。Chrome 使用独立会话与内存数据库。传 60–360 之间的分钟数按单调时钟真实等待。冻结渲染器模拟切后台，不能替代物理手机。跨版本演练前把当前产品 Worker、版本、测试夹具、此脚本、database.mjs 和迁移文件按相对路径固定到测试区的忽略目录，工作目录仍为 test_main。脚本在运行前后校验 Worker 指纹。
+
+双引擎共同回归 `node tests/check-browser.mjs both` 增加下列场景。脚本通过本地 Worker 和独立内存库驱动浏览器，各页面只用虚构身份，截屏和日志存于 test_main 的忽略目录。Chrome 另测旧缓存升级。
+
+- 同一笔与两笔都存在、丢回执、他人改动、定位到原 ID 和转账核对。见 review-race、twins、concurrent-receipts、focus-receipt。
+- 创建满额重试和邀约中途换号。见 create-receipt、create-overlap、invite-switch。
+- 12 人换车与退款。见 rosters、refund、refund-race、prior-refund。
+- 备份容量和会话边界。见 large-backup、capacity、export-session、import-resume。还原时只使用刚下载的合成文件。
+- 从个人清单回查、查找正确原单及键盘定位。见 friend-copy、find-cost、find-exact、find-copy、find-focus、find-self。
+
+独立计时 `node tests/find-speed.mjs` 在 32、100、950 笔下各派发 30 次输入事件，统计事件处理和下一对渲染帧的用时，不等同于真实用户 INP。长测 `node tests/long-review.mjs 120` 涵盖两张真实同额票的回执丢失、多端更改、成员权利变化与两轮结算，运行前将脚本与构建一并隔离。

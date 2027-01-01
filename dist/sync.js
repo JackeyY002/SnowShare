@@ -111,13 +111,19 @@ export function verifySuggestion(trip,suggestion) {
 }
 
 // A credit imported from an older journey may have no source ID. Treat an
-// exact overlap as a question, never as authority to attach or rewrite it.
+// overlap as a question, never as authority to attach or rewrite it.
 function matchingCredits(t,credit) {
   const ids=Object.keys(credit.shares);
-  return t.expenses.filter(e=>e.id!==credit.id && e.kind==='refund' &&
-    (!e.refundOf || e.refundOf===credit.refundOf) &&
-    e.payer===credit.payer && e.amount===credit.amount &&
-    Object.keys(e.shares).length===ids.length && ids.every(id=>e.shares[id]===credit.shares[id]));
+  const equal=t.expenses.find(e=>e.id===credit.refundOf)?.mode==='equal';
+  return t.expenses.filter(e=>{
+    if (e.id===credit.id || e.kind!=='refund' || e.payer!==credit.payer || e.amount!==credit.amount) return false;
+    // Two credits on one purchase can allocate the odd cent to different
+    // people. The paid amount and recipient still identify the same risk.
+    if (e.refundOf) return e.refundOf===credit.refundOf;
+    const rounding=equal && e.mode==='equal'?1:0;
+    return Object.keys(e.shares).length===ids.length &&
+      ids.every(id=>Object.hasOwn(e.shares,id) && Math.abs(e.shares[id]-credit.shares[id])<=rounding);
+  });
 }
 
 function verifyEditContext(base,local,remote) {
