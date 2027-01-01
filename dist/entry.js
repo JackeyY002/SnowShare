@@ -19,6 +19,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const prior = !existing && t.expenses.at(-1);
   const previous = prior && people.filter(m=>Object.hasOwn(prior.shares, m.id)).map(m=>m.id);
   const reuse = previous && previous.length && previous.length < people.length;
+  const previousName = reuse && prior.title!=='支出' ? prior.title : '上一笔';
   openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', '', `
     <form id="expense-form">
       <div class="amount-box">
@@ -35,7 +36,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       </div>
       <div class="people-heading">
         <span>${fixed ? '原分摊' : '分给谁'} <span id="split-count"></span></span>
-        ${reuse ? '<button type="button" id="same-people" class="text-button">同上一笔</button>' : ''}
+        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)}</span></button>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
       ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
@@ -94,6 +95,16 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       preview();
     };
   }
+  const payerSelect = $('#expense-payer');
+  const payerHint = document.createElement('small');
+  payerSelect.closest('.payer-row').after(payerHint);
+  function showPayer() {
+    const name = payerSelect.selectedOptions[0].text;
+    payerHint.textContent = name.length>11 ? '已选 '+name : '';
+    payerHint.hidden = !payerHint.textContent;
+  }
+  payerSelect.onchange=showPayer;
+  showPayer();
   input.addEventListener('input', preview);
   preview();
   if (!fixed) input.focus({preventScroll:true});

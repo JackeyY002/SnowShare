@@ -137,7 +137,17 @@ export function validateState(data) {
         try { computed = allocateItems(e.items, e.extras); } catch { fail(); }
         if (computed.amount !== e.amount || Object.keys(e.shares).length !== Object.keys(computed.shares).length ||
           Object.entries(computed.shares).some(([id, share]) => e.shares[id] !== share)) fail();
-      } else if (e.mode !== 'custom') {
+      } else if (e.mode === 'custom') {
+        if (e.values != null) {
+          if (typeof e.values !== 'object' || Array.isArray(e.values)) fail();
+          for (const [id, cents] of Object.entries(e.shares)) {
+            if (!Object.hasOwn(e.values,id)) continue;
+            const entered=e.values[id];
+            if (entered==='' && !cents) continue;
+            if (!['number','string'].includes(typeof entered) || toCents(entered)!==cents) fail();
+          }
+        }
+      } else {
         let recalculated;
         try { recalculated = allocate(e.amount, Object.keys(e.shares), e.mode, e.values ?? {}); } catch { fail(); }
         if (Object.keys(e.shares).some(id => recalculated[id] !== e.shares[id])) fail();
