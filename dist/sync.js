@@ -324,7 +324,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       intent.pending=null;
     }
     if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
-    if (intent.adjustCredits) throw new Error('旅程刚有变化，未删除退款。请核对抵扣和最新余额。');
+    if (intent.adjustCredits) throw new Error('旅程刚有变化，退款未修改。请核对抵扣和最新余额。');
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
     // A previously unused name may now have a claimant or a share.
     if (base.members.length>data.members.length) throw new Error('旅程有更新，未移除成员。请关闭窗口核对最新名单。');
@@ -366,10 +366,10 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
   throw new Error('这趟旅程有多人同时编辑，请核对后再试。');
 }
 
-// Removing an earlier merchant credit can put both odd cents on one
+// Removing or reducing a merchant credit can put both odd cents on one
 // skier. Keep all receipts intact if the remaining cost is already even
 // to a cent. Never normalize earlier unequal records or custom allocations.
-export function refundRemoval(t,removed) {
+export function refundCorrection(t,removed,revisedShares) {
   if (!removed.refundOf || removed.values) return;
   const bill=t.expenses.find(e=>e.id===removed.refundOf);
   if (bill?.mode!=='equal') return;
@@ -379,6 +379,7 @@ export function refundRemoval(t,removed) {
   const spread=values=>Math.max(...values)-Math.min(...values);
   for (const e of credits) for (const id of ids) owed[id]-=e.shares[id];
   if (spread(ids.map(id=>owed[id]-removed.shares[id]))>1) return;
+  if (revisedShares) for (const id of ids) owed[id]-=revisedShares[id];
   const changes=new Map(), impact={...removed,shares:{...removed.shares}};
   // Only correct rounding. Even an imported outlier cannot trigger a
   // loop proportional to the amount or a rewrite of its historical split.
@@ -400,6 +401,9 @@ export function refundRemoval(t,removed) {
     impact.shares[low]++;impact.shares[high]--;
   }
 }
+
+// A 2.7.18 tab may still call the removal-only API during an upgrade.
+export function refundRemoval(t,row) { return refundCorrection(t,row); }
 
 // Only the current page retains the removed row and any adjusted cents.
 // Restore both in one conditional write, never rebase onto another edit.

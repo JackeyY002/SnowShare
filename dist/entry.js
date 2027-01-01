@@ -249,7 +249,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
 
 // Only reached from a saved purchase or its linked credit. A refund is not a
 // settlement. The person who received the cash may be outside the original split.
-export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave}) {
+export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave,refundCorrection}) {
   if (!source || source.kind==='refund' || !refundShares) throw new Error('请刷新旅程后从原支出记退款。');
   const id=existing?.id || uid(), full=source.mode!=='equal';
   const previous=t.expenses.filter(e=>e.refundOf===source.id && e.id!==id).reduce((n,e)=>n+e.amount,0);
@@ -272,6 +272,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
           ${t.members.map(m=>`<option value="${m.id}" ${existing?.payer===m.id?'selected':''}>${label(m)}</option>`).join('')}
         </select>
       </div>
+      <small id="rounding-change" role="status" hidden></small>
       <div class="people-heading">按原单抵扣 · ${beneficiaries.length} 人</div>
       <div class="participants">
         ${beneficiaries.map(m=>`<div class="participant credit-share">${avatar(m.id)}<span class="person-name">${label(m)}</span><span class="share-value"></span></div>`).join('')}
@@ -282,9 +283,16 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   const input=$('#expense-amount'), receiver=$('#expense-payer');
   const portions=[...document.querySelectorAll('.credit-share .share-value')];
   const split=cents=>existing?.amount===cents?existing.shares:refundShares(t,source,cents,id);
+  const correctionFor=(cents,shares)=>existing && existing.amount!==cents && previous
+    ? refundCorrection?.(t,existing,shares) || null : null;
   function preview(){
-    let shares;
-    try {shares=split(toCents(input.value));} catch { /* Validate on submit. */ }
+    let shares,cents;
+    try {cents=toCents(input.value);shares=split(cents);} catch { /* Validate on submit. */ }
+    const plan=shares && correctionFor(cents,shares);
+    const note=$('#rounding-change');
+    note.hidden=!plan;
+    note.textContent=plan?'会调整同单其余退款的尾分。'+(receiver.value?balanceChange(t.members,
+      plan.impact,{...existing,amount:cents,payer:receiver.value,shares},money):''):'';
     portions.forEach((el,i)=>el.textContent=shares?money(shares[beneficiaries[i].id]):'');
     $('#form-error').classList.remove('visible');
   }
@@ -310,6 +318,6 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
     return onSave({
       ...(existing || {id,kind:'refund',refundOf:source.id,category:'other',date:today(),mode:'custom',note:'',title}),
       payer:receiver.value,amount:cents,shares,
-    });
+    },correctionFor(cents,shares));
   }};
 }

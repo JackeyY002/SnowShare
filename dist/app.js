@@ -553,6 +553,18 @@ window.addEventListener('beforeunload',event=>{
 });
 function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
+function hasOtherCredits(t,row) {
+  return row?.refundOf && t.expenses.some(e=>e.refundOf===row.refundOf && e.id!==row.id);
+}
+
+function applyCorrection(t,correction) {
+  if (!correction) return;
+  for (const row of t.expenses) {
+    const change=correction.changes.get(row.id);
+    if (change) row.shares=change.after;
+  }
+}
+
 function expenseModal(id,refundOf) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
   const sourceId=refundOf || existing?.refundOf;
@@ -561,12 +573,19 @@ function expenseModal(id,refundOf) {
   const open=source ? entries.openRefund : entries.openEntry;
   expenseDraft=open({
     t, existing, source, openModal, esc, avatar, money, receiptName, today:recordedDay,
+    refundCorrection:cloud.refundCorrection,
     onRefund() {
       if (saving) return;
       if (intent.pending || edited) return formError('请先保存或核对原支出，再记退款。');
       expenseModal(null,id);
     },
-    async onSave(expense) {
+    async onSave(expense,correction) {
+      // An older editor cannot preview a change to a related receipt.
+      if (existing && existing.amount!==expense.amount && hasOtherCredits(t,existing) &&
+          (!cloud.refundCorrection || correction===undefined)) {
+        throw new Error('页面刚更新，请刷新旅程后核对原单，再修改退款。');
+      }
+      intent.adjustCredits=!!correction;
       if (source && (expense.kind!=='refund' || expense.refundOf!==source.id || expense.id===source.id)) {
         throw new Error('未能核对原单，未记入退款。请刷新旅程。');
       }
@@ -577,6 +596,7 @@ function expenseModal(id,refundOf) {
         const index=current.expenses.findIndex(e=>e.id===expense.id);
         if(index<0) current.expenses.push(expense);
         else current.expenses[index]=expense;
+        applyCorrection(current,correction);
       });
       const kept=intent.comparison && !intent.comparison.keep;
       const multiple=kept && intent.checkProxy && intent.comparison.priorCount>1 ? intent.comparison.priorCount : 0;
@@ -953,6 +973,8 @@ function deleteExpense(id) {
   const item=trip().expenses.find(e=>e.id===id);
   if (!item) return;
   if (trip().expenses.some(e=>e.refundOf===id)) return formError('这笔支出已有退款。请先删除对应退款。');
+  if (!cloud.refundRemoval && hasOtherCredits(trip(),item))
+    return formError('页面刚更新，请刷新旅程后核对原单，再删除退款。');
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   const warning=trip().transfers.length?'已记转账会保留，可能需要反向结算。':'将从整趟旅程删除这笔记录。';
@@ -967,10 +989,7 @@ function deleteExpense(id) {
       intent.adjustCredits=!!correction;
       const written=await updateTrip(t=>{
         t.expenses=t.expenses.filter(e=>e.id!==id);
-        if (correction) for (const row of t.expenses) {
-          const change=correction.changes.get(row.id);
-          if (change) row.shares=change.after;
-        }
+        applyCorrection(t,correction);
       });
       const after=trip();
       // No replay, simultaneous deletion or merge can grant a stale undo.
