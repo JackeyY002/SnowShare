@@ -44,7 +44,13 @@ async function midnight(p,id,kind,dropBefore) {
     if(!dropBefore)assert((await r.fetch()).ok());
     await r.abort();
   });
-  await click(p,submit);await p.waitForSelector('#form-error.visible');
+  await click(p,submit);
+  if(!charge && dropBefore){
+    // The other $3.70 was a genuine first payment on this same day.
+    await p.waitForSelector('#compare-both');assert.equal(write,undefined);
+    await click(p,'#compare-both');
+  }
+  await p.waitForSelector('#form-error.visible');
   assert.equal(write.date,'2027-01-08');assert(attempt);
   await p.unroute('**/api/books/*');
   await p.clock.setFixedTime(before+90000);
