@@ -318,7 +318,10 @@ async function run(scenario) {
     }
     const [host, guest] = contexts.map(c => c.pages()[0]);
     await host.goto(url);
-    await host.fill('#trip-members', '安,博');
+    await action(host, 'new-trip');
+    await host.fill('#trip-name', '周末滑雪');
+    await host.fill('#my-name', '安');
+    await host.fill('#trip-members', '博');
     await host.click('#create-trip');
     await action(host, 'share');
     await host.click('#start-share');

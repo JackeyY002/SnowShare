@@ -41,6 +41,32 @@ const confirm = page => click(page, '#confirm-button');
 const tab = (page, name) => page.locator('#main [data-page="' + name + '"]').click();
 const entries = page => page.locator('#expenses-region [data-edit-expense]');
 
+async function openJourney(page, id) {
+  await page.locator('[data-trip="' + id + '"]').click();
+  await page.locator('#expenses-region').waitFor();
+  assert.equal((await saved(page)).active, id);
+}
+
+async function home(page) {
+  await page.locator('#main [data-action="books"]').click();
+  await page.locator('#journeys').waitFor();
+  assert.equal(await page.locator('#expenses-region:visible').count(), 0);
+}
+
+async function newJourney(page, title, me) {
+  await click(page, '[data-action="new-trip"]:visible');
+  const form = page.locator('#modal[open] #trip-form');
+  await form.locator('#trip-name').fill(title);
+  await form.locator('#my-name').fill(me);
+  return form.locator('#trip-members');
+}
+
+async function submitJourney(page) {
+  await page.locator('#modal #create-trip').click();
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  await page.locator('#expenses-region').waitFor();
+}
+
 async function storage(run) {
   await run(book(trip()), async page => {
     await tab(page, 'settlements');
@@ -80,16 +106,26 @@ async function storage(run) {
 
 async function create(run) {
   await run(null, async page => {
-    const form = page.locator('#main #trip-form');
-    assert.ok(await form.isVisible(), '第一次打开应直接输入同行者名字');
+    assert.equal(await page.locator('[data-trip]').count(), 0);
+    assert.equal(await page.locator('#trip-form:visible').count(), 0);
     assert.equal(await entries(page).count(), 0);
-    const names = ['雪松', '山茶', '木棉'];
-    await form.locator('#trip-members').fill(names.join(', '));
-    await page.locator('#create-trip').click();
-    await page.locator('#expenses-region').waitFor();
+    const names = ['雪松', '山茶', '木棉', '蓝桉', '白桦'];
+    const journey = '滑雪周末 · 松林';
+    const friends = await newJourney(page, journey, names[0]);
+    await friends.fill(names.slice(1, 3).join(', '));
+    await friends.press('Enter');
+    assert.equal(await page.locator('#tokens > *').count(), 2);
+    await friends.evaluate((input, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, names.slice(3).join('\r\n'));
+    assert.equal(await page.locator('#tokens > *').count(), names.length - 1);
+    await submitJourney(page);
     const state = await saved(page);
     assert.equal(state.trips.length, 1, '新建账本不应额外生成示例行程');
     const current = active(state);
+    assert.equal(current.name, journey);
     assert.deepEqual(current.members.map(m => m.name), names);
     assert.equal(current.me, current.members[0].id);
     assert.equal(current.expenses.length, 0);
@@ -102,6 +138,8 @@ async function create(run) {
     await startExpense(page, title, '8.00');
     await submitExpense(page);
     await page.reload();
+    await page.locator('#expenses-region').waitFor();
+    assert.equal((await saved(page)).active, current.id, '同一标签页刷新应留在当前旅程');
     assert.equal(await entries(page).count(), 1);
     assert.ok((await page.innerText('#expenses-region')).includes(title));
     const [entry] = active(await saved(page)).expenses;
@@ -118,6 +156,25 @@ async function create(run) {
     assert.equal(updated[0].id, entry.id);
     assert.equal(updated[0].title, '停车 & 热茶 · 已核对');
     assert.deepEqual(updated[0].shares, entry.shares);
+
+    await home(page);
+    const optional = await newJourney(page, '提前到雪场', '山茶');
+    assert.equal(await optional.inputValue(), '');
+    await submitJourney(page);
+    const solo = active(await saved(page));
+    assert.notEqual(solo.id, current.id);
+    assert.equal(solo.name, '提前到雪场');
+    assert.deepEqual(solo.members.map(m => m.name), ['山茶']);
+    assert.equal(solo.me, solo.members[0].id);
+    assert.deepEqual(solo.expenses, []);
+    await home(page);
+    assert.equal(await page.locator('[data-trip]').count(), 2);
+    await openJourney(page, current.id);
+    await page.reload();
+    await page.locator('#expenses-region').waitFor();
+    assert.equal((await saved(page)).active, current.id);
+    assert.deepEqual(active(await saved(page)).expenses, updated);
+    assert.equal(await entries(page).count(), 1);
   });
 }
 
@@ -204,7 +261,7 @@ async function legacy(run) {
 
 async function download(page, kind) {
   const [file] = await Promise.all([page.waitForEvent('download'), action(page, 'export-' + kind)]);
-  assert.equal(extname(file.suggestedFilename()), '.' + kind);
+  assert.equal(extname(file.suggestedFilename()), kind === 'raw' ? '.json' : '.' + kind);
   const parts = [];
   for await (const chunk of await file.createReadStream()) parts.push(chunk);
   const buffer = Buffer.concat(parts);
@@ -233,23 +290,35 @@ async function backup(run) {
     }
     assert.ok(!csv.includes('过去雪场'));
   }, 'export');
-  // A separate, unseeded context must accept the actual file produced above.
-  await run(null, async page => {
-    await action(page, 'backup');
-    await page.setInputFiles('#import-file', { ...file, mimeType: 'application/json' });
-    await confirm(page);
-    await page.locator('#modal').waitFor({ state: 'hidden' });
-    await page.reload();
-    const restored = await saved(page);
-    const selected = active(restored);
-    assert.equal(restored.trips.filter(t => !t.demo).length, 2);
-    assert.ok(restored.trips.some(t => t.name.startsWith('过去雪场')));
-    assert.ok(selected?.name.startsWith(current.name), '导入后应恢复原活动行程');
-    assert.ok((await page.innerText('#expenses-region')).includes(current.expenses[0].title));
-    for (const prop of ['me', 'currency', 'members', 'expenses', 'transfers']) {
-      assert.deepEqual(selected[prop], current[prop], '往返后应保留 ' + prop);
-    }
-  }, 'import');
+  // Exercise the actual download in both a clean browser and one with an unreadable ledger.
+  for (const raw of [null, '{"version":1,"trips":[']) {
+    await run(raw, async page => {
+      await click(page, '[data-action="backup"]:visible');
+      if (raw) {
+        const original = await download(page, 'raw');
+        assert.equal(original.buffer.toString('utf8'), raw);
+        assert.equal(await page.evaluate(k => localStorage.getItem(k), key), raw);
+      }
+      await page.setInputFiles('#import-file', { ...file, mimeType: 'application/json' });
+      await page.locator('#confirm-button').waitFor();
+      if (raw) assert.equal(await page.evaluate(k => localStorage.getItem(k), key), raw);
+      await confirm(page);
+      await page.locator('#modal').waitFor({ state: 'hidden' });
+      await page.locator('#expenses-region').waitFor();
+      assert.equal(active(await saved(page)).name, current.name, '导入后应直接进入备份时的旅程');
+      await page.reload();
+      await page.locator('#expenses-region').waitFor();
+      const restored = await saved(page);
+      const selected = active(restored);
+      assert.equal(restored.trips.filter(t => !t.demo).length, 2);
+      assert.ok(restored.trips.some(t => t.name.startsWith('过去雪场')));
+      assert.ok(selected?.name.startsWith(current.name), '导入后应恢复原活动行程');
+      assert.ok((await page.innerText('#expenses-region')).includes(current.expenses[0].title));
+      for (const prop of ['me', 'currency', 'members', 'expenses', 'transfers']) {
+        assert.deepEqual(selected[prop], current[prop], '往返后应保留 ' + prop);
+      }
+    }, raw ? 'recover' : 'import');
+  }
 }
 
 async function mobile(run) {
@@ -324,7 +393,8 @@ async function main() {
     browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
     for (const name of names) {
       const run = async (data, exercise, label = '', options = {}) => {
-        const storageState = data ? { cookies: [], origins: [{ origin, localStorage: [{ name: key, value: JSON.stringify(data) }] }] } : undefined;
+        const value = typeof data === 'string' ? data : JSON.stringify(data);
+        const storageState = data ? { cookies: [], origins: [{ origin, localStorage: [{ name: key, value }] }] } : undefined;
         const context = await browser.newContext({ locale: 'zh-CN', acceptDownloads: true, storageState, ...options });
         try {
           const errors = [];
@@ -337,7 +407,8 @@ async function main() {
           page.on('pageerror', err => errors.push(err.message));
           try {
             await page.goto(origin);
-            await page.locator('#main').waitFor();
+            await page.locator('#journeys').waitFor();
+            if (data?.active) await openJourney(page, data.active);
             await exercise(page);
             assert.deepEqual(errors, [], '页面运行错误');
           } finally {

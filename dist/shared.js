@@ -1,3 +1,6 @@
+// Compare new nicknames consistently without changing labels on existing ledgers.
+export const nicknameKey = name => name.trim().normalize('NFKC').toLowerCase().replace(/\s+/gu,' ');
+
 // Only these fields travel between group members. Local identity, access and other trips stay here.
 export function sharedData(trip) {
   const { name, location, start, end, currency, members, expenses, transfers, groups = [] } = trip;

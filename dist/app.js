@@ -3,6 +3,7 @@ import { openEntry } from './entry.js';
 import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate, validateState, demoState } from './ledger.js';
 
 import { STORAGE_KEY, persist, planImport, readBackup, exportBackup } from './storage.js';
+import { nicknameKey } from './shared.js';
 import { setupSharing } from './sync.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -42,7 +43,8 @@ try {
   else storageWarning = '浏览器未允许本地保存，请先允许本网站使用本机存储。';
 }
 let page = 'overview', expenseDraft = null, toastTimer;
-const trip = () => state.trips.find(t => t.id === state.active) || state.trips[0];
+let viewId = history.state?.journey || null;
+const trip = () => state.trips.find(t => t.id === (viewId || state.active));
 const person = id => trip().members.find(m => m.id === id);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const formats = new Map();
@@ -120,36 +122,59 @@ function notices() {
 function footer() {
   return `<footer><button data-action="backup">${icon('download')}数据备份</button><span aria-label="应用构建版本">v${esc(BUILD_VERSION.label)}</span></footer>`;
 }
-function startScreen() {
-  return `<main class="welcome" id="main">
-    ${brand()}${notices()}
-    <section class="new-book">${alpineScene()}
-      <div class="welcome-body">
-        <h1>谁一起分账？</h1>
-        ${nameForm()}
-        <div id="start-error" role="alert" class="error-message"></div>
-        <button type="submit" id="create-trip" form="trip-form" class="button primary create">创建账本</button>
-      </div>
-    </section>
+function journeyCard(t, index) {
+  const amount=money(total(t),t.currency);
+  const net=balances(t)[t.me].net;
+  const needsName=t.sync?.chosen || t.sync?.needsIdentity;
+  const status=needsName ? '核对身份' : !t.expenses.length && !t.transfers.length ? '暂无支出'
+    : !net ? '已结清' : `我${net>0?'待收':'待付'} ${money(Math.abs(net),t.currency)}`;
+  const tone=needsName || !net ? '' : net>0?'positive':'negative';
+  return `<button class="journey" data-trip="${t.id}">
+    <svg class="summit summit-${index%4}" viewBox="0 0 60 60" aria-hidden="true">
+      <circle cx="42" cy="17" r="7" fill="#ffbd53"/>
+      <path fill="currentColor" opacity=".5" d="M0 43 14 28 29 41 44 24 60 40V60H0Z"/>
+      <path fill="currentColor" d="M0 47 25 12 51 46 60 42V60H0Z"/>
+      <path fill="#fff" d="M15 26 25 12 36 26 28 23 25 28 22 23ZM0 47Q30 38 60 51V60H0Z"/>
+    </svg>
+    <span class="journey-about"><strong>${esc(t.name)}</strong>
+      <small>${t.members.length} 人 · 总支出 ${amount}</small>
+      ${t.sync?`<small class="journey-sync" data-journey-status="${t.id}"></small>`:''}
+    </span>
+    <span class="journey-balance ${tone}">${status}</span>${icon('chevron')}
+  </button>`;
+}
+
+function journeys() {
+  const create=`<button class="button primary create" data-action="new-trip">${icon('plus')}新建旅程</button>`;
+  const list=state.trips.length ? `<header class="list-head"><h1>我的旅程</h1>${create}</header>
+    <div class="journey-list">${[...state.trips].reverse().map(journeyCard).join('')}</div>`
+    : `<div class="new-book">${alpineScene()}
+        <div class="welcome-body"><h1>我的旅程</h1>
+          <p class="hint">创建第一趟旅程，和朋友一起分账。</p>${create}</div>
+      </div>`;
+  return `<main id="main" class="home${state.trips.length?'':' first-trip'}">
+    ${brand()}
+    ${storageWarning?notices():''}
+    <section id="journeys">${list}</section>
     ${footer()}</main>`;
 }
 
 function ledgerHeader(t) {
-  return `<header class="bar">${brand()}
-    <div class="bar-actions">
-      <button class="ledger-switch" data-action="books">我的账本 ${icon('down')}</button>
-      <button class="button invite" data-action="share">${icon('invite')}${t.sync?'共享':'邀请'}</button>
-    </div></header>
+  const names=[person(t.me),...t.members.filter(m=>m.id!==t.me)].map(m=>`<span class="member-tag">${esc(m.name)}${m.id===t.me?'（我）':''}</span>`).join('');
+  return `<header class="bar">
+      <button class="ledger-switch" data-action="books">${icon('chevron')}我的旅程</button>
+      <button class="button invite" data-action="share">${icon('invite')}邀请</button>
+    </header>
     ${notices()}
     <section class="hero">
       <div class="hero-main">
-        <button class="book-title" data-action="edit-trip" aria-label="编辑账本名称"><span>${esc(t.name)}</span>${icon('edit')}</button>
-        <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
-          <span class="avatar-stack">${t.members.slice(0,5).map(m=>avatar(m.id)).join('')}</span>
-          <span>${t.members.length} 人</span>${icon('chevron')}
-        </button>
+        <button class="book-title" data-action="edit-trip" aria-label="编辑旅程名称"><span>${esc(t.name)}</span>${icon('edit')}</button>
+        ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${esc(sharing.status(t))}</span></button>`:''}
       </div>
-      ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${esc(sharing.status(t))}</span></button>`:''}
+      <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
+        <span class="member-tags">${names}</span>
+        <span class="more-members">${icon('plus')}<span>${t.members.length} 人</span></span>
+      </button>
     </section>`;
 }
 
@@ -180,7 +205,7 @@ function expenses(t) {
   return `<section id="expenses-region" aria-label="支出明细">
     ${rows.length ? `<div class="totals"><span>总支出 <strong>${money(total(t))}</strong></span>
       <button data-bill="${t.me}">我的分摊 <strong>${money(mine.owed)}</strong></button></div>${list}`
-      : `<div class="empty">${icon('receipt')}<h2>还没有支出</h2><p>记下第一笔，默认大家平分。</p></div>`}
+      : `<div class="empty">${icon('receipt')}<h2>还没有支出</h2><p>${t.members.length===1?'可以先记自己的，或点上方 ＋ 添加同行朋友。':'记下第一笔，默认大家平分。'}</p></div>`}
   </section>`;
 }
 
@@ -214,16 +239,17 @@ function settlements(t) {
 
 function render() {
   const t = trip();
-  if (!t) {
-    $('#app').innerHTML=startScreen();
-    setupNames();
+  if (!viewId || !t) {
+    viewId=null;
+    $('#app').innerHTML=journeys();
+    sharing.paintStatus();
     return;
   }
   if (t.sync?.chosen) {
     $('#app').innerHTML=`<main id="main" class="welcome">${brand()}
       <section class="sheet pick-again"><h1>核对账本</h1><p class="hint">正在核对之前的记录和新名单。</p>
       <small data-sync-state></small>${notices()}
-      <button class="text-button" data-action="books">我的账本</button></section>${footer()}</main>`;
+      <button class="text-button" data-action="books">我的旅程</button></section>${footer()}</main>`;
     sharing.paintStatus();
     return;
   }
@@ -232,7 +258,7 @@ function render() {
       <section class="sheet pick-again"><h1>你是哪一位？</h1>
       <p class="hint">成员名单有变化，重新选一下自己的名字。</p>
       <div class="pick-people">${t.members.map(m=>`<button data-identity="${m.id}">${esc(m.name)}</button>`).join('')}</div>
-      <button class="text-button" data-action="books">我的账本</button>
+      <button class="text-button" data-action="books">我的旅程</button>
       </section>${footer()}</main>`;
     sharing.paintStatus();
     return;
@@ -265,7 +291,7 @@ function openModal(title, subtitle, body, footer = '') {
   modal.scrollTop=0;
 }
 function closeModal() { $('#modal').close(); expenseDraft=null; }
-function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else if ($('#start-error')) { const el=$('#start-error');el.textContent=error.message || error;el.classList.add('visible'); } else notify(error.message || error); }
+function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
 function expenseModal(id) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
@@ -283,15 +309,55 @@ function expenseModal(id) {
   });
 }
 
+// Each tab owns its place in the app. A new visit starts at My trips, while a reload
+// or browser Back restores the current screen. Invite credentials never go in this state.
+function enterJourney(id, replace=false) {
+  const fromHome=!viewId && !replace;
+  history[replace?'replaceState':'pushState']({journey:id,fromHome},'',location.pathname+location.search);
+  viewId=id;
+  setPage('overview');
+  sharing.queue();
+}
+
+function books() {
+  if (history.state?.fromHome && history.length>1) { history.back(); return; }
+  history.replaceState(null,'',location.pathname+location.search);
+  viewId=null;
+  setPage('overview');
+  sharing.queue();
+}
+
+window.addEventListener('popstate',event=>{
+  if (location.hash.startsWith('#join=')) return;
+  if ($('#modal').open) closeModal();
+  viewId=event.state?.journey || null;
+  setPage('overview');
+  sharing.queue();
+});
+
 function nameForm() {
+  const latest=state.trips.find(t=>t.id===state.active);
+  const nickname=latest && !latest.sync?.needsIdentity && !latest.sync?.chosen ?
+    latest.members.find(m=>m.id===latest.me)?.name : '';
   return `<form id="trip-form" autocomplete="off">
-    <label class="hint" for="trip-members">第一个名字是你，回车或逗号分隔。</label>
-    <div class="names-box">
-      <div id="tokens"></div>
-      <div class="name-line">
-        <input id="trip-members" aria-label="同行人的名字" maxlength="1300" enterkeyhint="next" placeholder="输入名字，例如小林、阿泽">
-        <button class="icon-button" type="button" id="add-name" aria-label="添加名字">${icon('plus')}</button>
+    <div class="field">
+      <label for="trip-name">旅程名称</label>
+      <input id="trip-name" maxlength="80" placeholder="例如 Lake Tahoe 跨年" enterkeyhint="next" required>
+    </div>
+    <div class="field">
+      <label for="my-name">我的昵称</label>
+      <input id="my-name" maxlength="24" placeholder="朋友怎么称呼你？" value="${esc(nickname)}" required>
+    </div>
+    <div class="field">
+      <label for="trip-members">同行朋友<span class="optional">（选填）</span></label>
+      <div class="names-box">
+        <div id="tokens"></div>
+        <div class="name-line">
+          <input id="trip-members" maxlength="1300" enterkeyhint="next" placeholder="输入或粘贴朋友的名字">
+          <button class="icon-button" type="button" id="add-name" aria-label="添加名字">${icon('plus')}</button>
+        </div>
       </div>
+      <small>回车或逗号分隔，也可以稍后发链接让朋友加入。</small>
     </div>
   </form>`;
 }
@@ -301,14 +367,14 @@ function setupNames() {
   const input = $('#trip-members'), tokens=$('#tokens'), add=$('#add-name');
   const names=[];
   function draw() {
-    tokens.innerHTML=names.map((name,i)=>`<button type="button" class="token" data-at="${i}" aria-label="移除${esc(name)}">${esc(name)}${i===0?'（我）':''}${icon('close')}</button>`).join('');
-    input.placeholder=names.length?'继续添加':'输入名字，例如小林、阿泽';
+    tokens.innerHTML=names.map((name,i)=>`<button type="button" class="token" data-at="${i}" aria-label="移除${esc(name)}">${esc(name)}${icon('close')}</button>`).join('');
+    input.placeholder=names.length?'继续添加':'输入或粘贴朋友的名字';
     add.disabled=!input.value.trim();
   }
   function addNames() {
     const more = splitNamesInput(input.value);
     if (!more.length) return;
-    const issue = namesError([...names, ...more], 1);
+    const issue = namesError([$('#my-name').value.trim(),...names,...more].filter(Boolean));
     if (issue) {formError(issue);return;}
     names.push(...more);
     input.value='';
@@ -330,9 +396,13 @@ function setupNames() {
       event.preventDefault();input.value=names.pop();draw();
     }
   };
+  $('#trip-form').oninput=()=>$('#form-error').classList.remove('visible');
+  $('#trip-name').onkeydown=event=>{
+    if(event.key==='Enter' && !event.isComposing && event.keyCode!==229){
+      event.preventDefault();$('#my-name').focus();$('#my-name').select();
+    }
+  };
   input.oninput=event=>{
-    const err=$('#modal[open] #form-error') || $('#start-error');
-    err?.classList.remove('visible');
     add.disabled=!input.value.trim();
     if (!event.isComposing && /[,，、;；]$/.test(input.value)) addNames();
   };
@@ -351,47 +421,46 @@ function setupNames() {
   draw();
 }
 
-function namesError(names, min) {
-  if (names.length < min) return '至少需要两个人，一起分账。';
-  if (names.length > 50) return '一个账本最多 50 人。';
-  for (const [index,name] of names.entries()) {
+function namesError(names) {
+  if (names.length>50) return '一趟旅程最多 50 人。';
+  const seen=new Set();
+  for (const name of names) {
     if (name.length>24) return '每个名字最多 24 个字符。';
-    if (names.indexOf(name)!==index) return `有两位「${name}」，换个昵称区分一下。`;
+    const key=nicknameKey(name);
+    if (seen.has(key)) return `有两位「${name}」，换个昵称区分一下。`;
+    seen.add(key);
   }
 }
-function createBook(names) {
-  const issue=namesError(names,2);
+
+function createBook(others) {
+  const name=$('#trip-name').value.trim(), me=$('#my-name').value.trim();
+  if (!name) throw new Error('请填写旅程名称。');
+  if (!me) throw new Error('请填写你的昵称。');
+  const names=[me,...others];
+  const issue=namesError(names);
   if (issue) throw new Error(issue);
-  if (state.trips.length>=100) throw new Error('最多保存 100 个账本，请先整理。');
+  if (state.trips.length>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
   const members=names.map(name=>({id:uid(),name})), id=uid();
   const day=today();
-  let name='滑雪小队', count=1;
-  while(state.trips.some(t=>t.name===name)) name=`滑雪小队 ${++count}`;
   commit(s=>{
     s.trips.push({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
     s.active=id;
   });
-  if ($('#modal').open) closeModal();
-  setPage('overview');
+  closeModal();
+  enterJourney(id);
 }
 
-function books() {
-  openModal('我的账本','',`<div class="book-list">${state.trips.map(t=>`<button data-trip="${t.id}" ${t.id===trip().id?'aria-current="true"':''}>
-    <span><strong>${esc(t.name)}</strong><small>${t.members.length} 人 · ${t.expenses.length} 笔 · ${money(total(t),t.currency)}</small></span>
-    ${icon(t.id===trip().id?'check':'chevron')}</button>`).join('')}</div>`,
-    `<button class="button primary" data-action="new-trip">${icon('plus')}新建账本</button>`);
-}
 function tripModal(edit=false) {
   if (!edit) {
-    openModal('谁一起分账？','',nameForm(),
-      '<button type="submit" id="create-trip" form="trip-form" class="button primary">创建账本</button>');
+    openModal('新建旅程','',nameForm(),
+      '<button type="submit" id="create-trip" form="trip-form" class="button primary">创建旅程</button>');
     setupNames();
-    $('#trip-members').focus();
+    $('#trip-name').focus();
     return;
   }
   const t=trip();
-  openModal('账本名称','',`<form id="rename-trip-form"><input aria-label="账本名称" id="trip-name" maxlength="80" required value="${esc(t.name)}"></form>`,
-    `${!t.sync && state.trips.length>1?'<button class="delete-button" data-action="delete-trip">删除账本</button>':''}
+  openModal('旅程名称','',`<form id="rename-trip-form"><input aria-label="旅程名称" id="trip-name" maxlength="80" required value="${esc(t.name)}"></form>`,
+    `${!t.sync && state.trips.length>1?'<button class="delete-button" data-action="delete-trip">删除旅程</button>':''}
      <button class="button primary" type="submit" form="rename-trip-form">保存</button>`);
   $('#trip-name').select();
 }
@@ -410,10 +479,10 @@ function manageMembers() {
   openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
     ${t.members.map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
     </select></div>
-    ${rows}
     <form id="add-member-form" class="add-member">
       <input id="member-name" name="name" aria-label="新成员名字" maxlength="24" placeholder="新成员名字" required>
-      <button class="button" type="submit">添加</button></form>`,
+      <button class="button" type="submit">添加</button></form>
+    ${rows}`,
     '<button class="button primary" data-action="close-modal">完成</button>');
 }
 
@@ -462,7 +531,7 @@ function backupModal() {
   openModal('数据备份','',`<div class="backup-options">
     ${corruptRaw!==null?`<button class="backup-option" data-action="export-raw">${icon('download')}下载原始账本</button>`:''}
     ${hasData?`<button class="backup-option" data-action="export-json">${icon('download')}备份所有账本 · JSON</button>
-      <button class="backup-option" data-action="export-csv">${icon('file')}导出当前明细 · CSV</button>`:''}
+      ${viewId?`<button class="backup-option" data-action="export-csv">${icon('file')}导出当前明细 · CSV</button>`:''}`:''}
     <button class="backup-option" data-action="import-json">${icon('upload')}导入账本 · JSON</button>
   </div>
   <p class="hint">${corruptRaw!==null?'请先下载原始账本。导入备份会替换损坏的数据。':'导入会生成本机副本。备份不包含邀请链接或管理权限。'}</p>`);
@@ -478,7 +547,7 @@ async function importJSON(file) {
   confirmModal(recovery ? '从备份恢复账本' : '导入账本副本',
     '将导入 <strong>' + parsed.trips.length + '</strong> 个账本、<strong>' + summary + '</strong> 笔费用。' + detail, () => {
       commit(s => Object.assign(s, next), { recovery });
-      setPage('overview');
+      enterJourney(state.active);
       notify('已导入备份');
     });
 }
@@ -551,10 +620,10 @@ const actions={
   'delete-trip':()=>{
     const t=trip();
     if(t.sync || state.trips.length < 2) return;
-    confirmModal('删除账本',`将永久删除「${esc(t.name)}」及其账目。`,()=>{
+    confirmModal('删除旅程',`将永久删除「${esc(t.name)}」及其账目。`,()=>{
       commit(s=>{s.trips=s.trips.filter(x=>x.id!==t.id);s.active=s.trips[0].id;});
-      setPage('overview');
-      notify('账本已删除');
+      books();
+      notify('旅程已删除');
     });
   },
   'export-json':exportJSON,
@@ -574,7 +643,11 @@ document.addEventListener('click',event=>{
     else if(el.dataset.identity) updateTrip(t=>{t.me=el.dataset.identity;delete t.sync.needsIdentity;});
     else if(el.dataset.bill) personalBill(el.dataset.bill);
     else if(el.dataset.page) setPage(el.dataset.page);
-    else if(el.dataset.trip){const id=el.dataset.trip;commit(s=>s.active=id);closeModal();setPage('overview');}
+    else if(el.dataset.trip) {
+      const id=el.dataset.trip;
+      if (state.active!==id) commit(s=>s.active=id,{silent:true});
+      enterJourney(id);
+    }
 
     else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
@@ -595,20 +668,20 @@ document.addEventListener('submit',event=>{
     if(form.id==='expense-form') expenseDraft.save();
     else if(form.id==='rename-trip-form'){
       const name=$('#trip-name').value.trim();
-      if(!name) throw new Error('请输入账本名称。');
+      if(!name) throw new Error('请输入旅程名称。');
       updateTrip(t=>t.name=name);
       closeModal();
     }
     else if(form.id==='add-member-form'){
       const name=String(new FormData(form).get('name')).trim();
       if(!name)throw new Error('请输入成员名字。');
-      if(trip().members.some(m=>m.name===name))throw new Error('这个名字已在账本中，请换一个昵称。');
+      if(trip().members.some(m=>nicknameKey(m.name)===nicknameKey(name)))throw new Error('这个名字已在账本中，请换一个昵称。');
       if(trip().members.length>=50)throw new Error('一个账本最多添加 50 位成员。');
       updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();$('#member-name').focus();
     } else if(form.id==='rename-member-form'){
       const name=String(new FormData(form).get('name')).trim(), id=form.dataset.id;
       if(!name)throw new Error('请输入成员名字。');
-      if(trip().members.some(m=>m.id!==id && m.name===name))throw new Error('成员名字不能重复。');
+      if(trip().members.some(m=>m.id!==id && nicknameKey(m.name)===nicknameKey(name)))throw new Error('成员名字不能重复。');
       updateTrip(t=>t.members.find(m=>m.id===id).name=name);manageMembers();notify('名字已更新');
     }
   }catch(error){formError(error);}
@@ -641,8 +714,8 @@ window.addEventListener('storage',event=>{
   if(event.key===STORAGE_KEY || event.key===null) refreshFromStorage();
 });
 const sharing=setupSharing({
-  current:trip,all:()=>state.trips,commit,openModal,closeModal,esc,notify,formError,
-  refresh:()=>setPage('overview'),newTrip:()=>tripModal(),
+  current:()=>viewId?trip():null,all:()=>state.trips,commit,openModal,closeModal,esc,notify,formError,
+  refresh:()=>enterJourney(state.active,true),newTrip:()=>tripModal(),
 });
 render();
 sharing.start();

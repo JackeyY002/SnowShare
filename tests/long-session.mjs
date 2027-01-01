@@ -31,12 +31,13 @@ const server = createServer(async (req, res) => {
 });
 
 const names = ['安', '柏', '晨', '冬', '方', '光', '河', '嘉', '凯', '林', '明', '宁'];
+const journeyName = '太浩湖十二人滑雪';
 const identities = [0, 4, 11];
 const click = (page, selector) => page.locator(selector).filter({ visible: true }).first().click();
 const active = page => page.evaluate(() => {
   const state = JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
-  const { members, me, expenses, currency } = state.trips.find(t => t.id === state.active);
-  return { members, me, expenses, currency };
+  const { name, members, me, expenses, currency } = state.trips.find(t => t.id === state.active);
+  return { name, members, me, expenses, currency };
 });
 const waitSynced = (page, count) => page.waitForFunction(n => {
   const state = JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
@@ -48,8 +49,14 @@ const waitSynced = (page, count) => page.waitForFunction(n => {
 async function createGroup(url, pages) {
   const [host, ...guests] = pages;
   await host.goto(url);
-  await host.fill('#trip-members', names.join(','));
+  await host.locator('#journeys').waitFor();
+  await click(host, '[data-action="new-trip"]');
+  const form = host.locator('#modal[open] #trip-form');
+  await form.locator('#trip-name').fill(journeyName);
+  await form.locator('#my-name').fill(names[0]);
+  await form.locator('#trip-members').fill(names.slice(1).join(','));
   await click(host, '#create-trip');
+  await host.locator('#modal').waitFor({ state: 'hidden' });
   await host.locator('#expenses-region').waitFor();
   const { members } = await active(host);
   assert.deepEqual(members.map(m => m.name), names);
@@ -94,6 +101,7 @@ async function verify(pages, members, expected) {
   await Promise.all(pages.map(async (page, device) => {
     await waitSynced(page, expected.length);
     const trip = await active(page);
+    assert.equal(trip.name, journeyName);
     assert.equal(trip.me, members[identities[device]]);
     assert.equal(trip.currency, 'USD');
     assert.deepEqual(trip.members.map(m => m.id), members);

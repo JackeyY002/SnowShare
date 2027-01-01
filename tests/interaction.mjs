@@ -38,6 +38,20 @@ const trip = page => page.evaluate(() => {
 const checked = page => page.locator('#expense-form input[name="participant"]:checked')
   .evaluateAll(boxes => boxes.map(box => box.value));
 const closed = page => page.locator('#modal').waitFor({ state: 'hidden' });
+async function openJourney(page, name, me) {
+  await page.locator('#journeys').waitFor();
+  await page.locator('[data-action="new-trip"]:visible').first().tap();
+  const form = page.locator('#modal[open] #trip-form');
+  await form.locator('#trip-name').fill(name);
+  await form.locator('#my-name').fill(me);
+  return form.locator('#trip-members');
+}
+async function createJourney(page) {
+  await page.locator('#create-trip').tap();
+  await closed(page);
+  await page.locator('#expenses-region').waitFor();
+  return trip(page);
+}
 async function start(page, amount) {
   await page.locator('[data-action="add-expense"]:visible').tap();
   await page.waitForFunction(() => document.activeElement.id === 'expense-amount');
@@ -50,18 +64,19 @@ async function save(page) {
 
 async function twelvePeople(p) {
   const names = ['小满', '阿泽', '林雪', '小米', '陈风', 'Alex', '阿冬', 'Mia', '大白', '一诺', '小鹿', '小乔'];
+  const input = await openJourney(p, '太浩湖跨年滑雪', names[0]);
   // Exercise the paste handler without reading or changing the machine's clipboard.
-  await p.locator('#trip-members').tap();
-  await p.locator('#trip-members').evaluate((input, text) => {
+  await input.tap();
+  await input.evaluate((input, text) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', text);
     input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-  }, names.join('\r\n'));
+  }, names.slice(1).join('\r\n'));
+  assert.equal(await input.inputValue(), '');
   await shot(p, 'names');
-  await p.locator('#create-trip').tap();
-  await p.locator('#expenses-region').waitFor();
-  const book = await trip(p);
+  const book = await createJourney(p);
   const ids = book.members.map(m => m.id);
+  assert.equal(book.name, '太浩湖跨年滑雪');
   assert.deepEqual(book.members.map(m => m.name), names);
   assert.equal(book.currency, 'USD');
   assert.equal(book.me, ids[0]);
@@ -147,10 +162,9 @@ async function twelvePeople(p) {
 }
 
 async function partialSettlement(p) {
-  await p.fill('#trip-members', '小安,阿博,林雪,大白');
-  await p.locator('#create-trip').tap();
-  await p.locator('#expenses-region').waitFor();
-  const { members } = await trip(p);
+  const input = await openJourney(p, '周末租板', '小安');
+  await input.fill('阿博，林雪，大白');
+  const { members } = await createJourney(p);
   assert.equal(members.length, 4);
   const [an, bo] = members.map(m => m.id);
   const overview = p.locator('[data-page="overview"]');
@@ -259,26 +273,42 @@ async function partialSettlement(p) {
 
 async function narrowScreen(p) {
   const names = ['SnowboarderFromTheValley', '来自山另一边的单板滑雪爱好者', '小满'];
-  const input = p.locator('#trip-members');
-  await input.fill(names.slice(0, 2).join('，'));
+  const input = await openJourney(p, '山谷滑雪', names[0]);
+  await input.fill(names[1]);
   await input.press('Enter');
-  await input.fill(names[0]);
-  await p.locator('#create-trip').tap();
-  await p.locator('#start-error').waitFor();
-  assert.ok((await p.innerText('#start-error')).includes(names[0]));
-  assert.equal(await input.inputValue(), names[0]);
+  for (const duplicate of [names[1], names[0]]) {
+    await input.fill(duplicate);
+    await p.locator('#create-trip').tap();
+    await p.locator('#modal[open] #form-error').filter({ hasText: duplicate }).waitFor();
+    assert.equal(await input.inputValue(), duplicate);
+    assert.equal(await p.inputValue('#my-name'), names[0]);
+    assert.equal(await p.inputValue('#trip-name'), '山谷滑雪');
+  }
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await shot(p, 'duplicate-320');
   await input.fill(names[2]);
-  await p.locator('#create-trip').tap();
-  await p.locator('#expenses-region').waitFor();
-  assert.deepEqual((await trip(p)).members.map(m => m.name), names);
+  const book = await createJourney(p);
+  assert.deepEqual(book.members.map(m => m.name), names);
   await start(p, '1234.56');
   await shot(p, 'names-320');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
     [...document.querySelectorAll('#modal, #expense-form, label.participant')].every(el => el.scrollWidth <= el.clientWidth + 1)));
   await save(p);
   assert.equal((await trip(p)).expenses[0].amount, 123456);
+}
+
+async function soloJourney(p) {
+  await openJourney(p, '提前订房', '小满');
+  const book = await createJourney(p);
+  assert.deepEqual(book.members.map(m => m.name), ['小满']);
+  assert.equal(book.me, book.members[0].id);
+  await p.reload();
+  await p.locator('#expenses-region').waitFor();
+  const restored = await trip(p);
+  assert.equal(restored.id, book.id);
+  assert.equal(restored.name, '提前订房');
+  assert.equal(restored.me, book.me);
+  assert.deepEqual(restored.members, book.members);
 }
 
 let browser;
@@ -290,6 +320,7 @@ try {
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
   for (const [width, height, run] of [
     [390, 844, twelvePeople], [390, 844, partialSettlement], [320, 680, narrowScreen],
+    [390, 844, soloJourney],
   ]) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
     try {

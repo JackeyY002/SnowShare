@@ -65,13 +65,29 @@ try {
     await context.setOffline(true);
     await page.reload();
     await page.getByText('v'+BUILD_VERSION.label).first().waitFor();
+    await page.locator('#journeys').waitFor();
     assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),stored);
     if (edited) {
+      const journey = page.locator('[data-trip="'+stored.active+'"]');
+      assert.match(await journey.innerText(),/保留的旧账/);
+      await journey.click();
+      await page.locator('#expenses-region').waitFor();
       assert.match(await page.innerText('.book-title'),/保留的旧账/);
       assert.equal(await page.locator('[data-edit-expense]').count(),stored.trips[0].expenses.length);
+      await page.reload();
+      await page.locator('#expenses-region').waitFor();
+      assert.equal(await page.locator('[data-edit-expense]').count(),stored.trips[0].expenses.length);
+      assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),stored);
     } else {
-      await page.locator('#trip-members').waitFor();
+      assert.equal(await page.locator('[data-trip]').count(),0);
       assert.equal(await page.locator('[data-edit-expense]').count(),0);
+      await page.locator('[data-action="new-trip"]:visible').first().click();
+      const form = page.locator('#modal[open] #trip-form');
+      for (const field of ['#trip-name', '#my-name', '#trip-members']) {
+        await form.locator(field).waitFor();
+      }
+      assert.ok(await page.locator('#modal #create-trip').isVisible());
+      assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),stored);
     }
     const cached=await page.evaluate(async ()=>({
       names:await caches.keys(), urls:(await (await caches.open((await caches.keys())[0])).keys()).map(r=>new URL(r.url).pathname),

@@ -84,9 +84,12 @@ try {
     p.on('pageerror',e=>errors.push(e.message));
   }
   await a.goto(url);
-  await a.waitForSelector('#main #trip-members');
+  await a.waitForSelector('#journeys');
   await shot(a,'desktop');
-  await a.fill('#trip-members','安, 博, 晨, 冬');
+  await act(a,'new-trip');
+  await a.fill('#trip-name','太浩湖周末');
+  await a.fill('#my-name','安');
+  await a.fill('#trip-members','博, 晨, 冬');
   await click(a,'#create-trip');
   await a.waitForSelector('#expenses-region');
   const fresh=await active(a);
