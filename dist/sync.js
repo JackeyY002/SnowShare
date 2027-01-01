@@ -370,11 +370,12 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
 // skier. Keep all receipts intact if the remaining cost is already even
 // to a cent. Never normalize earlier unequal records or custom allocations.
 export function refundCorrection(t,removed,revisedShares) {
-  if (!removed.refundOf || removed.values) return;
+  const manual=e=>e.values && Object.keys(e.values).length>0;
+  if (!removed.refundOf || manual(removed)) return;
   const bill=t.expenses.find(e=>e.id===removed.refundOf);
   if (bill?.mode!=='equal') return;
   const credits=t.expenses.filter(e=>e.refundOf===bill.id && e.id!==removed.id).reverse();
-  if (!credits.length || credits.some(e=>e.values)) return;
+  if (!credits.length || credits.some(manual)) return;
   const ids=Object.keys(bill.shares), owed={...bill.shares};
   const spread=values=>Math.max(...values)-Math.min(...values);
   for (const e of credits) for (const id of ids) owed[id]-=e.shares[id];
