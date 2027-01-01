@@ -58,7 +58,7 @@ export function mergeTrip(base, local, remote) {
   const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
   let ambiguous = false;
   let otherPaymentDate, counterpart;
-  function matches(mine, others, key, offsets=[0]) {
+  function matches(mine, others, key, offsets=[0], compatible) {
     const index = new Map();
     for (const row of others) {
       const id=key(row);
@@ -68,8 +68,10 @@ export function mergeTrip(base, local, remote) {
     const possible = mine.filter(row=>{
       let count=0;
       for (const offset of offsets) {
-        const candidates=index.get(key(row,offset));
-        if (!candidates) continue;
+        const group=index.get(key(row,offset));
+        if (!group) continue;
+        const candidates=compatible ? group.filter(other=>compatible(row,other)) : group;
+        if (!candidates.length) continue;
         count+=candidates.length;
         counterpart=candidates[0];
         if (offset) otherPaymentDate=candidates[0].date;
@@ -84,9 +86,15 @@ export function mergeTrip(base, local, remote) {
   const duplicates = matches(myPayments, otherPayments, paymentKey, [0,-1,1]);
   if(duplicates.length) conflicts.push('疑似重复转账');
   const [myExpenses, otherExpenses] = separateAdds('expenses');
-  const expenseKey = e=>JSON.stringify([e.title.trim(),e.kind || 'expense',e.payer,e.date,e.amount,
+  // Titles are optional. Equal financial details with one generic label
+  // call for a decision, never automatic removal of an equal second receipt.
+  const expenseKey = e=>JSON.stringify([e.kind || 'expense',e.payer,e.date,e.amount,
     Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
-  const repeatedExpenses = matches(myExpenses, otherExpenses, expenseKey);
+  const repeatedExpenses = matches(myExpenses, otherExpenses, expenseKey,[0],(a,b)=>{
+    const first=nicknameKey(a.title),second=nicknameKey(b.title);
+    const fallback=a.kind==='refund'?'退款':'支出';
+    return first===second || !first || !second || first===fallback || second===fallback;
+  });
   if(repeatedExpenses.length) conflicts.push('疑似重复支出');
   return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses, ambiguous, otherPaymentDate, counterpart };
 }

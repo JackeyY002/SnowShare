@@ -151,7 +151,7 @@ async function reviewExisting(base,intent) {
 
 // Each dialog owns one operation, including its retries. Never persist the draft.
 // Only an explicit conflict or a receipt lookup can make replay safe.
-export async function saveTrip(original, draft, intent={}) {
+export async function saveTrip(original, draft, intent={},showComparison=false) {
   const input=sharedData(draft);
   let base=original, data=input;
   const writeId=intent.writeId ??= uid();
@@ -175,6 +175,7 @@ export async function saveTrip(original, draft, intent={}) {
   } else if (intent.comparison) {
     if (!same(input,intent.comparison.input)) intent.comparison=null;
     else if (!intent.comparison.keep) return reviewExisting(original,intent);
+    else if (intent.comparison.next) ({base,data}=intent.comparison.next);
   }
   for (let tries=0; tries<4; tries++) {
     intent.pending={base,data,input};
@@ -207,8 +208,18 @@ export async function saveTrip(original, draft, intent={}) {
       }
       const row=duplicates[0] || repeatedExpenses[0];
       const kind=duplicates.length?'转账':'支出';
+      if (intent.comparison) throw new Error('核对期间又有相似记录，请关闭后重新核对。');
       const dates=otherPaymentDate?'日期为 '+otherPaymentDate+' 和 '+row.date+'。':'';
       const field=duplicates.length?'transfers':'expenses';
+      if (showComparison) {
+        const without={...merged,[field]:merged[field].filter(item=>item.id!==row.id)};
+        if (!same(without,sharedData(remote))) throw new Error('还有其他更改，请先核对最新账目。');
+        // Release the busy state while a decision is pending. A later save
+        // will either check the cloud row or conditionally write this version.
+        throw Object.assign(new Error('请核对这笔'+kind),{
+          comparison:{field,row:counterpart,local:row,input,next:{base:remote,data:merged}},
+        });
+      }
       const keep=window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。');
       if (!keep) {
         merged[field]=merged[field].filter(item=>item.id!==row.id);

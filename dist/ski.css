@@ -350,3 +350,8 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
 .receipt-people {max-width:100%;overflow-wrap:anywhere}
 .txn-title .receipt-tag {color:var(--blue);font-weight:600}
 .expense-row[data-reconciled] {background:var(--blue-soft);border-radius:12px;scroll-margin-block:5rem}
+
+.compare-rows {display:grid;gap:10px;overflow-wrap:anywhere}
+.compare-rows p {font-size:.9375rem}
+.compare-rows small {margin-bottom:6px}
+.compare-rows .button,.compare-rows .text-button {min-height:46px;width:100%;white-space:normal}
