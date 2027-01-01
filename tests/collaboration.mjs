@@ -1,4 +1,4 @@
-// Build the Worker first. Use an ephemeral database and two independent browser contexts.
+// Build the Worker first. Add --coasts to record the same transfer on different local dates.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -19,6 +19,7 @@ const server=createServer(async (req,res)=>{
   res.end(Buffer.from(await response.arrayBuffer()));
 });
 const shots=process.argv.includes('--screenshots');
+const coasts=process.argv.includes('--coasts');
 const shot=async (page,name)=> {
   if(shots) await page.screenshot({path:'.cache/group/'+name+'.png'});
 };
@@ -73,8 +74,10 @@ try {
   const url='http://127.0.0.1:'+server.address().port+'/';
   await mkdir('.cache/group',{recursive:true});
   browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
-  const host=await browser.newContext({viewport:{width:1440,height:970},locale:'zh-CN'});
-  const guest=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'zh-CN'});
+  const host=await browser.newContext({viewport:{width:1440,height:970},locale:'zh-CN',
+    timezoneId:coasts?'America/Los_Angeles':undefined});
+  const guest=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'zh-CN',
+    timezoneId:coasts?'America/New_York':undefined});
   const a=await host.newPage(), b=await guest.newPage();
   for(const p of [a,b]){
     p.setDefaultTimeout(5500);
@@ -109,7 +112,7 @@ try {
   await b.goto(link);
   const people=b.locator('#join-people');
   await people.waitFor();
-  assert.equal(b.url(),url);
+  assert.ok(b.url()===url,'The invite must be removed from the address bar');
   await people.getByRole('button',{name:'博',exact:true}).click();
   await b.waitForSelector('#expenses-region');
   assert.equal((await active(b)).me,bo);
@@ -181,6 +184,11 @@ try {
   console.log('PASS same-expense conflict preserved both versions');
 
   await guest.setOffline(true);
+  if(coasts) {
+    // 22:30 on Dec 31 in Los Angeles, 01:30 on Jan 1 in New York. Leave sync timers running.
+    const instant=new Date('2027-01-01T06:30:00Z');
+    await Promise.all([a.clock.setFixedTime(instant),b.clock.setFixedTime(instant)]);
+  }
   for (const p of [b,a]) {
     await tab(p,'settlements');
     await click(p,'[data-settle="0"]');
@@ -191,6 +199,12 @@ try {
     const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
     return s.trips.find(t=>t.id===s.active).sync.base.transfers.length===1;
   });
+  if(coasts) {
+    for(const [page,date] of [[a,'2026-12-31'],[b,'2027-01-01']]) {
+      const {transfers}=await active(page);
+      assert.deepEqual(transfers.map(t=>[t.from,t.to,t.amount,t.date]),[[bo,an,125,date]]);
+    }
+  }
   await guest.setOffline(false);
   await waitForWarning(b);
   // Keep recording while the transfer is waiting for review.
@@ -198,6 +212,11 @@ try {
   await addExpense(b,'待核对期间的停车费','6.25');
   await waitForWarning(b);
   await click(b,'#sync-warning button');
+  if(coasts) {
+    const prompt=await b.innerText('#modal[open]');
+    assert.ok(prompt.includes('2026-12-31') && prompt.includes('2027-01-01'),
+      'Show both local dates before resolving the transfer');
+  }
   await click(b,'#one');
   const resolved=await active(b);
   checkSplit(resolved,'待核对期间的停车费',bo,{[an]:157,[bo]:156,[chen]:156,[dong]:156});
@@ -208,6 +227,20 @@ try {
   await refresh(a);
   await waitSynced(a,9);
   assert.deepEqual((await active(a)).expenses,(await active(b)).expenses);
+  if(coasts) {
+    assert.equal(resolved.transfers[0].date,'2026-12-31');
+    await tab(b,'settlements');
+    for(const page of [a,b]) {
+      const {transfers,sync}=await active(page);
+      assert.deepEqual(transfers,resolved.transfers);
+      assert.deepEqual(sync.base.transfers,resolved.transfers);
+      // 博 owes $52.50 less one $1.25 transfer and $4.69 advanced for the others' parking.
+      assert.equal(await page.innerText('[data-bill="'+bo+'"] .value'),'待付 $46.56');
+      assert.equal(await page.innerText('[data-bill="'+an+'"] .value'),'待收 $323.94');
+    }
+    await tab(b,'overview');
+    console.log('PASS US coasts: both local dates shown, one transfer and matching balances');
+  }
   console.log('PASS concurrent transfer counted once, subsequent edits retained on both devices');
 
   await tab(a,'overview');
@@ -243,6 +276,9 @@ try {
   assert.deepEqual(local.transfers,updated.transfers);
   assert.deepEqual(errors,[]);
   console.log('PASS invite rotation, revoked access, safe disconnect');
+} catch(error) {
+  if(String(error.stack ?? error).includes('#join=')) throw new Error('Invite flow failed (URL omitted)');
+  throw error;
 } finally {
   await browser?.close();
   server.closeAllConnections();
