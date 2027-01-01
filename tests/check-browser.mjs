@@ -14,7 +14,7 @@ const suite=['drafts','mobile','invite-entry','cloud-browser','flows','files',
   'sessions','settlement-races','directory','tahoe',
   'arrival','bindings','accessibility','exit','exit-changes','mixed-client',
   'review-race','twins','friend-copy','bill-destinations','manual-copy','create-receipt','create-overlap',
-  'invite-switch','concurrent-receipts','focus-receipt','rosters',
+  'invite-switch','concurrent-receipts','proxy-receipts','focus-receipt','rosters',
   'refund','refund-race','prior-refund','large-backup','capacity',
   'export-session','import-resume','find-cost','find-exact','find-copy',
   'find-focus','find-self','find-day','open-entry','late-transfer','partial-receipt','paid-delete','undo-expense','undo-race'];
