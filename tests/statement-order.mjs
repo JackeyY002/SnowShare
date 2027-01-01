@@ -87,9 +87,10 @@ await run(async()=>{
   else assert.deepEqual(again,recent);
   if(!localClock){
     await payment(a);await payment(a);await net(a,[0,0,0]);
-    await action(a,'copy-settlement');
+    assert.equal(await a.locator('[data-action=copy-settlement]').count(),0);
+    await click(a,'[data-bill="'+first.members[2].id+'"]');await click(a,'#copy-bill');
     const settled=await a.evaluate(()=>navigator.clipboard.copy);
-    assert(settled.includes('所有人的账已结清。'));assert(!/待结算|转账后|支付给|别重复付/.test(settled));
+    assert.equal(settled.split('\n')[1],'已结清');assert(!/待结算|转账后|还需付给|别重复付/.test(settled));
   }
   const p=await device('longCopy',320);await p.goto(url);await register(p,'安');
   await newBook(p,'山间','博、晨、丹、菲、枫、歌、彦、健、乐、萌、楠');
