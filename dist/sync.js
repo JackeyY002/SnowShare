@@ -140,11 +140,24 @@ function checkCompared(base,remote,{field,row,input}) {
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
     throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
   }
+  const matches=mergeTrip(sharedData(base),input,sharedData(remote));
+  if (matches.ambiguous || matches.counterpart?.id!==row.id) {
+    throw new Error('核对期间又有相似记录。未另记一笔，请关闭后重新核对。');
+  }
 }
 
 async function reviewExisting(base,intent) {
-  const fresh=await readTrip(base.id);
-  checkCompared(base,fresh,intent.comparison);
+  const comparison=intent.comparison;
+  let fresh;
+  try {
+    fresh=await readTrip(base.id);
+    checkCompared(base,fresh,comparison);
+  } catch (err) {
+    // An interrupted comparison is not permission to discard the input.
+    if (comparison.next) delete comparison.keep;
+    throw err;
+  }
+  if (comparison.keep===undefined) throw Object.assign(new Error('请重新核对这笔账'),{comparison});
   intent.reviewed=true;
   return fresh;
 }
@@ -216,9 +229,9 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
         if (!same(without,sharedData(remote))) throw new Error('还有其他更改，请先核对最新账目。');
         // Release the busy state while a decision is pending. A later save
         // will either check the cloud row or conditionally write this version.
-        throw Object.assign(new Error('请核对这笔'+kind),{
-          comparison:{field,row:counterpart,local:row,input,next:{base:remote,data:merged}},
-        });
+        // Back or Escape keeps the viewed ID, but makes no decision.
+        intent.comparison={field,row:counterpart,local:row,input,next:{base:remote,data:merged}};
+        throw Object.assign(new Error('请核对这笔'+kind),{comparison:intent.comparison});
       }
       const keep=window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。');
       if (!keep) {
