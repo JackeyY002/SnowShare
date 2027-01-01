@@ -29,15 +29,22 @@ footer button .icon {width:16px;height:16px}
 #tokens {display:flex;gap:8px;flex-wrap:wrap}
 #tokens:not(:empty) {padding:7px 0}
 .token {
-  display:flex;align-items:center;gap:7px;max-width:100%;font-size:.9375rem;
+  display:flex;min-height:44px;align-items:center;gap:7px;max-width:100%;font-size:.9375rem;
   color:#144dac;background:var(--blue-soft);padding:6px 10px;border-radius:10px;
 }
 .token .icon {width:15px;height:15px}
 .first-trip .button.create {width:100%;height:52px;margin-top:22px;font-size:1rem}
 .welcome footer,.home footer {padding-top:12px}
-.home:not(.first-trip) {width:min(726px,100%);padding-top:clamp(26px,6vh,68px)}
-.home:not(.first-trip) .brand {justify-content:flex-start;margin-bottom:34px}
-.list-head {display:flex;align-items:center;justify-content:space-between;margin:0 0 20px;gap:12px}
+.home:not(.first-trip) {width:min(832px,100%);padding-top:max(24px,env(safe-area-inset-top),4vh)}
+.list-head {
+  position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;
+  align-items:flex-start;justify-content:center;gap:14px;
+  padding:21px 26px;margin-bottom:18px;border-radius:20px;background:#deefff;
+}
+.list-head .alps {
+  position:absolute;right:0;bottom:0;width:60%;height:100%;pointer-events:none;z-index:-1;
+  mask-image:linear-gradient(to right,transparent,#000 30%);
+}
 .list-head .button {min-height:44px}
 .journey-list {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .journey {
@@ -138,10 +145,13 @@ button:focus-visible {scroll-margin-block:12px}
   .welcome-body h1 {font-size:1.5rem}
   .first-trip .button.create {margin-top:18px}
   .home {padding-inline:16px;padding-top:max(env(safe-area-inset-top),7vh)}
-  .list-head {margin-bottom:14px}
-  .list-head h1 {font-size:1.53rem}
+  .list-head {
+    flex-flow:row wrap;align-items:center;justify-content:space-between;
+    padding:14px 16px 23%;gap:8px;margin-bottom:14px;
+  }
+  .list-head .alps {width:100%;height:auto;mask-image:linear-gradient(transparent,#000 34%)}
+  .list-head h1 {font-size:clamp(1.3rem,6vw,1.55rem)}
   .list-head .button {padding-inline:13px;font-size:.875rem}
-  .home:not(.first-trip) .brand {margin-bottom:25px}
   .journey {padding:18px 14px;gap:11px;display:grid;grid-template-columns:auto 1fr auto;row-gap:6px}
   .journey-list {gap:11px}
   .summit {width:49px;grid-row:1/3;align-self:start;border-radius:13px}
@@ -210,7 +220,7 @@ a:focus-visible {outline:3px solid #174ebd;outline-offset:3px}
 .auth-meta {margin:20px auto 0;text-align:center;color:var(--muted);font-size:.875rem}
 .auth footer {padding-top:8px}
 .account-bar {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:26px}
-.home .account-bar .brand {margin:0;flex:none}
+.home .account-bar .brand {margin:0;min-width:0}
 .profile-button {display:flex;min-width:0;align-items:center;gap:8px;min-height:44px;max-width:45%;color:var(--navy);font-size:.9375rem}
 .profile-button>span:last-child {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .profile-badge {width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;background:#dae9ff;border-radius:50%;font-weight:650;color:#174fae}
