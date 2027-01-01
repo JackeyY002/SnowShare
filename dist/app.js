@@ -293,6 +293,7 @@ function expenses(t) {
       <span class="txn-title">${marked?'<small class="receipt-tag">本次核对</small>':''}<strong>${named?esc(e.title):summary}</strong>
         <small>${named?summary+' · ':''}${split}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
+      <span class="sr-only">${e.date.slice(0,4)}年${shortDate(e.date)}</span>
     </button>`;
   }).join('');
   return `<section id="expenses-region" aria-label="支出明细">
@@ -1122,7 +1123,7 @@ function personalBill(id) {
     if (!splitLabels.has(line)) splitLabels.set(line,new Set());
     splitLabels.get(line).add(label);
     lines.push({line,label,parts});
-    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(receiptName(e.payer))}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
+    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${e.date} · ${esc(receiptName(e.payer))}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
       ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
   for (const {line,label,parts} of lines) {

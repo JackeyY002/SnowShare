@@ -60,7 +60,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
     const names=people.filter(m=>ids.has(m.id)===include).map(m=>!forChoice && m.id===t.me?'我':receiptName?.(m.id) ?? m.name);
     return (include?'参与':'未参与')+' · '+names.join('、');
   }
-  openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', '', `
+  openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', existing?.date || '', `
     <form id="expense-form">
       <div class="amount-box">
         <label for="expense-amount">${esc(symbol)}</label>
@@ -258,7 +258,8 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   const beneficiaries=t.members.filter(m=>Object.hasOwn(source.shares,m.id));
   const title=source.title==='支出'?'退款':source.title;
   const label=m=>esc(m.name)+(m.id===t.me?'（我）':'');
-  openModal(existing?'修改退款':'记商家退款',esc(source.title)+' · 原付 '+money(source.amount),
+  const date=existing?'退款 '+existing.date+' · ':'';
+  openModal(existing?'修改退款':'记商家退款',date+'原单 '+source.date+' · '+esc(source.title)+' · 原付 '+money(source.amount),
     `<form id="expense-form">
       <div class="field"><label for="expense-amount">实际退款 · ${t.currency}</label>
         <input id="expense-amount" inputmode="decimal" placeholder="0.00" maxlength="16"
