@@ -22,22 +22,26 @@ async function handoff(editor,other,query) {
   await saving;
   return wait;
 }
-async function pair(){
-  const a=await device('leader',1280),b=await device('friend',390);
+async function pair(stay=false){
+  const a=await device(stay?'waiting':'leader',1280),b=await device(stay?'arrival':'friend',390);
   await a.goto(url);await register(a,'安');await newBook(a,'雪场','博、晨');
   await action(a,'share');await click(a,'#start-share');const link=await a.inputValue('#invite-link');await close(a);
-  await a.reload();await a.waitForSelector('.journey');const id=await bookId(a);
+  const id=new URL(link).hash.slice(6).split('.')[0];
+  if(!stay){
+    await a.reload();await a.waitForSelector('.journey');assert.equal(await bookId(a),id);
+  }
   await b.goto(link);await register(b,'博');
   const friend=count(b);
   await b.getByRole('button',{name:'博',exact:true}).click();await b.waitForSelector('#expenses-region');
-  const owner=count(a);await latest(a,id);
+  const owner=count(a);if(!stay)await latest(a,id);
   await expense(b,'12','',null);
   const outward=await handoff(b,a,'.expense-row');
   const seen=await a.locator('[data-edit-expense]').getAttribute('data-edit-expense');
   await click(a,'[data-edit-expense]');await a.fill('#expense-title','去程停车');
   const back=await handoff(a,b,'.expense-row:has-text("去程停车")');
-  console.log('foreground ms',outward,back,'index timings',owner.times,friend.times);
-  if(!before)assert(outward<4500 && back<4500);
+  console.log('foreground ms',stay?'original':'reopened',outward,back,'index timings',owner.times,friend.times);
+  if(stay && BUILD_VERSION.version==='2.7.6')assert(outward>6000);
+  else if(!before)assert(outward<4500 && back<4500);
   const ownerBook=await latest(a,id),friendBook=await latest(b,id);
   assert.deepEqual(ownerBook.expenses,friendBook.expenses);assert.equal(ownerBook.expenses.length,1);
   const bill=ownerBook.expenses[0];
@@ -86,10 +90,35 @@ async function observe(id,mode) {
   }
   await inspect(p);await p.context().close();
 }
+async function logoutDuringRead(id){
+  const a=await device('leader',390),other=await a.context().newPage();
+  await other.goto(url);await other.waitForSelector('.journey');
+  await a.goto(url);await a.waitForSelector('.journey');
+  let release,seen;
+  const pending=new Promise(done=>seen=done),block=new Promise(done=>release=done);
+  const stats=count(a);
+  await a.route('**/api/books',async r=>{
+    if(performance.now()-stats.start<1500)return r.fallback();
+    const response=await r.fetch();seen();await block;await r.fulfill({response});
+  });
+  await click(a,'[data-trip="'+id+'"]');await a.waitForSelector('#expenses-region');
+  await pending;assert(performance.now()-stats.start<4500);
+  await action(other,'account');await other.locator('.logout').click();
+  await a.waitForSelector('a[href^="/signin-with-chatgpt"]');
+  release();await sleepUntil(stats.start+6700);await ready(a);
+  assert.deepEqual([stats.times.length,stats.detail.length],[2,0]);
+  assert(!/雪场|去程停车/.test(await a.innerText('body')));
+  assert.equal(await a.locator('#modal *, .journey, .expense-row').count(),0);
+  await inspect(a);await a.context().close();
+  console.log('PASS foreground request held until signout, no detail read or extra tick');
+}
 await run(async()=>{
   console.log('build',BUILD_VERSION.label);
+  await pair(true);
+  if(BUILD_VERSION.version==='2.7.6')return;
   const id=await pair();
   await Promise.all(['quiet','editing','slow','left'].map(s=>observe(id,s)));
   await Promise.all(['private','offline','background','reopen'].map(s=>observe(id,s)));
+  if(!before)await logoutDuringRead(id);
   console.log('PASS handoff with bounded foreground reads');
 });
