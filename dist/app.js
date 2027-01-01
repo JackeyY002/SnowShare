@@ -1110,7 +1110,7 @@ async function deleteAccount() {
   if (trips.length) {
     const rows=trips.map((t,i)=>{
       const teammates=t.members.filter(m=>m.id!==t.me).slice(0,3).map(m=>m.name);
-      return `<button class="exit-trip" data-review="${i}">
+      return `<button class="exit-trip" data-review="${i}" data-review-book="${esc(t.id)}">
         <span><strong>${esc(t.name)}</strong><small>第 ${i+1} 趟 · ${esc(t.start)} · ${t.members.length} 人 · ${money(total(t),t.currency)}</small>
         ${teammates.length?`<small>${esc(teammates.join('、'))}</small>`:''}
         <small class="exit-path">${exitPath(t)}</small></span>${icon('chevron')}</button>`;
@@ -1130,7 +1130,7 @@ async function deleteAccount() {
     });
     return;
   }
-  confirmRemoval('注销雪伴账号？','<strong>永久删除雪伴账号和昵称</strong>',
+  confirmRemoval('注销雪伴账号？','<strong id="empty-review">永久删除雪伴账号和昵称</strong>',
     '不影响 ChatGPT 账号、其他旅程保留的历史分摊或已下载的文件。此操作无法撤销。','确认注销',async()=>{
       try {await request('account','DELETE',{confirm:true});}
       catch(err) {if (err.status===409) return deleteAccount();throw err;}
@@ -1421,6 +1421,16 @@ function adoptDirectory({trips,ids,failed},home) {
   missed=failed;
   const current=trip();
   const latest=trips.find(t=>t.id===viewId);
+  // A review can show trips outside the visible page. Drop the entire list if
+  // its access set changes, even when the user did not enter the revoked trip.
+  const reviewing=modal && $('#modal [data-review-book], #empty-review');
+  if (reviewing) {
+    const rows=document.querySelectorAll('#modal [data-review-book]');
+    if (rows.length!==ids.size || [...rows].some(row=>!ids.has(row.dataset.reviewBook))) {
+      openModal('旅程有变化','','<p role="status">可访问的旅程已变化，请重新核对。</p>',
+        '<button class="button primary" data-action="delete-account">重新核对</button>',null);
+    }
+  }
   uncertain=failed.has(viewId);
   if (lostView) {
     // Only a revoked active journey may dismiss its editor.
