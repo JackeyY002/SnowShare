@@ -134,3 +134,5 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 `node tests/bill-destinations.mjs` 对照 48 笔垫付时多方收、付款人及已还款。核对清单开头、同方向已付与尚欠各 $11.85、退款及手动复制。`two-cars-day.mjs` 追加检查代收 $80 后个人清单中待结算从七人到五人再到零人。
 
 `node tests/manual-copy.mjs` 以两台模拟设备核对剪贴板受限、手动复制时断网或目录失效、权限长时间未响应、前后台切换乱序。欠 $30 时已还 $20，只允许重新取得 $10 的新清单。同版恢复保留选区，不读取系统剪贴板。
+
+`SNOWSHARE_BROWSER=webkit node tests/forwarded-bill.mjs --check` 混合桌面 Chrome、窄屏 WebKit 和 3 个模拟账号。传 60 到 360 的分钟数按 13 段真实计时。第四位同行人全程无需账号。从无账号代记开始，离线重连、同额还款重核、晚认领、回复丢失和模拟剪贴板拒绝，再结清和仅代收退款，核实两次清零及清单隐私。
