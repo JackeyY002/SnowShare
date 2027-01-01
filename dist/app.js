@@ -1083,6 +1083,7 @@ function personalBill(id) {
   const counterpart=one ? (one.from===id ? '建议付给 ' + person(one.to).name : '由 '+person(one.from).name+' 支付') : '';
   const guidance=info.net<0?'按全团余额合并结算，收款人可能与垫付人不同。已转过账请先核对，别重复付款。':'';
   const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(guidance?[guidance]:[]),...(figures?[figures]:[]),''];
+  const lines=[], splitLabels=new Map();
   const detail=activity.map(e=>{
     const credit=e.kind==='refund';
     const share=signed(e,e.shares[id] || 0) || 0, paid=e.payer===id?signed(e):0;
@@ -1098,10 +1099,22 @@ function personalBill(id) {
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
     const split=!Object.hasOwn(e.shares,id) ? (credit?'仅代收':'仅垫付') : credit?'本人抵扣':e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
     const personal=credit?(split==='仅代收'?'仅代收':'本人抵扣 '+money(Math.abs(share))):'应摊 '+money(share);
-    statement.push(desc+' · '+personal+payer+extra, ...parts.map(part=>'  '+part.label));
+    const line=desc+' · '+personal+payer+extra;
+    // Keep personal copies short. A private itemized or unequal receipt may
+    // include purchases the recipient had no part in. Never add its total.
+    const label=!paid && !credit && e.mode==='equal'?'整笔 '+money(e.amount)+'（'+split+'）':'';
+    if (label) {
+      if (!splitLabels.has(line)) splitLabels.set(line,new Set());
+      splitLabels.get(line).add(label);
+    }
+    lines.push({line,label,parts});
     return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
       ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
+  for (const {line,label,parts} of lines) {
+    const hint=label && splitLabels.get(line).size>1?' · '+label:'';
+    statement.push(line+hint,...parts.map(part=>'  '+part.label));
+  }
   const payment=p=>person(p.from).name+' 支付给 '+person(p.to).name+' '+money(p.amount);
   const records=transfers.map(p=>p.date+' '+payment(p));
   if(records.length) statement.push('','已转账',...records);
@@ -1194,10 +1207,7 @@ document.addEventListener('click',event=>{
     else if(el.dataset.revoke) confirmBinding(el.dataset.revoke,'revoke');
     else if(el.dataset.page) setPage(el.dataset.page);
     else if(el.dataset.trip) enterJourney(el.dataset.trip);
-    else if(el.dataset.editExpense) {
-      if (el.classList.contains('expense-row')) el.focus({preventScroll:true});
-      expenseModal(el.dataset.editExpense);
-    }
+    else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
     else if(el.dataset.undoTransfer) undoTransfer(el.dataset.undoTransfer);
     else if(el.dataset.deleteExpense) deleteExpense(el.dataset.deleteExpense);
@@ -1257,7 +1267,9 @@ $('#modal').addEventListener('close',()=>{
   if (!$('#modal').open) {
     returnToEditor=null;edited=false;intent={};expenseDraft=null;
     $('#modal').replaceChildren();
-    if (focusAfterClose && (!document.activeElement || document.activeElement===document.body)) {
+    // WebKit can still report the closed dialog as the active element.
+    if (focusAfterClose && (!document.activeElement || document.activeElement===document.body ||
+        document.activeElement===$('#modal'))) {
       let target=$(focusAfterClose);
       if ((!target || target.hidden) && $('#find-controls:not([hidden])')) {
         target=$('.expense-row:not([hidden])') || $('#find-expenses');
