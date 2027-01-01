@@ -57,7 +57,7 @@ export function mergeTrip(base, local, remote) {
   const [myPayments, otherPayments] = separateAdds('transfers');
   const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
   let ambiguous = false;
-  let otherPaymentDate;
+  let otherPaymentDate, counterpart;
   function matches(mine, others, key, offsets=[0]) {
     const index = new Map();
     for (const row of others) {
@@ -71,6 +71,7 @@ export function mergeTrip(base, local, remote) {
         const candidates=index.get(key(row,offset));
         if (!candidates) continue;
         count+=candidates.length;
+        counterpart=candidates[0];
         if (offset) otherPaymentDate=candidates[0].date;
       }
       if (count>1) ambiguous=true;
@@ -87,5 +88,5 @@ export function mergeTrip(base, local, remote) {
     Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
   const repeatedExpenses = matches(myExpenses, otherExpenses, expenseKey);
   if(repeatedExpenses.length) conflicts.push('疑似重复支出');
-  return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses, ambiguous, otherPaymentDate };
+  return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses, ambiguous, otherPaymentDate, counterpart };
 }
