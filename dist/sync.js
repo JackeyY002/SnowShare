@@ -94,8 +94,9 @@ export async function directory(previous, {limit=Infinity,focus=null,strict=fals
 export async function listTrips(previous) {
   return (await directory(previous,{strict:true})).trips;
 }
-export async function createTrip(t) {
+export async function createTrip(t,delivery={}) {
   await request('books/'+t.id,'POST',{trip:sharedData(t),me:t.me});
+  delivery.confirmed=true;
   return readTrip(t.id);
 }
 
