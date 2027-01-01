@@ -957,17 +957,26 @@ function deleteExpense(id) {
   const verb=item.kind==='refund'?'收到退款':'支付';
   const warning=trip().transfers.length?'已记转账会保留，可能需要反向结算。':'将从整趟旅程删除这笔记录。';
   const hint=splitHints(trip()).get(id);
+  const correction=cloud.refundRemoval?.(trip(),item);
+  const rounding=correction?'为平分原单净额，会调整同单其余退款的尾分。':'';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
-    warning+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
+    warning+rounding+esc(entries.balanceChange?.(trip().members,correction?.impact || item,null,money)),'确认删除',
     async()=>{
       const before=trip(),index=before.expenses.findIndex(e=>e.id===id),visible=pageChange;
-      const written=await updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));
+      intent.adjustCredits=!!correction;
+      const written=await updateTrip(t=>{
+        t.expenses=t.expenses.filter(e=>e.id!==id);
+        if (correction) for (const row of t.expenses) {
+          const change=correction.changes.get(row.id);
+          if (change) row.shares=change.after;
+        }
+      });
       const after=trip();
       // No replay, simultaneous deletion or merge can grant a stale undo.
       if (written && restoreExpense && index>=0 && !document.hidden && visible===pageChange &&
           after.id===before.id && after.me===before.me && after.sync.revision===before.sync.revision+1) {
-        offerRestore(item,index,after.sync.revision,hint);
+        offerRestore(item,index,after.sync.revision,hint,correction?.changes);
       }
     });
   returnToEditor=editor;
@@ -976,10 +985,10 @@ function deleteExpense(id) {
 // Keep the last removal only in this view. Rendering another screen, opening
 // another editor or leaving the foreground discards the only action holding it.
 function dismissRestore() { $('#removed-expense')?.remove(); }
-function offerRestore(row,index,revision,hint) {
+function offerRestore(row,index,revision,hint,changes) {
   const region=$('#expenses-region, .balances');
   if (!region) return;
-  const panel=document.createElement('div'), operation={};
+  const panel=document.createElement('div'), operation={changes};
   const book=viewId, me=trip().me, owner=profile.account;
   // The previous success message may still cover the action on a short screen.
   clearTimeout(toastTimer);

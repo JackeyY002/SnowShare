@@ -324,6 +324,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       intent.pending=null;
     }
     if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
+    if (intent.adjustCredits) throw new Error('旅程刚有变化，未删除退款。请核对抵扣和最新余额。');
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
     // A previously unused name may now have a claimant or a share.
     if (base.members.length>data.members.length) throw new Error('旅程有更新，未移除成员。请关闭窗口核对最新名单。');
@@ -365,10 +366,46 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
   throw new Error('这趟旅程有多人同时编辑，请核对后再试。');
 }
 
-// Only the row itself is held by the current page. Splice it into the
-// exact post-delete version and never rebase onto another person's work.
+// Removing an earlier merchant credit can put both odd cents on one
+// skier. Keep all receipts intact if the remaining cost is already even
+// to a cent. Never normalize earlier unequal records or custom allocations.
+export function refundRemoval(t,removed) {
+  if (!removed.refundOf || removed.values) return;
+  const bill=t.expenses.find(e=>e.id===removed.refundOf);
+  if (bill?.mode!=='equal') return;
+  const credits=t.expenses.filter(e=>e.refundOf===bill.id && e.id!==removed.id).reverse();
+  if (!credits.length || credits.some(e=>e.values)) return;
+  const ids=Object.keys(bill.shares), owed={...bill.shares};
+  const spread=values=>Math.max(...values)-Math.min(...values);
+  for (const e of credits) for (const id of ids) owed[id]-=e.shares[id];
+  if (spread(ids.map(id=>owed[id]-removed.shares[id]))>1) return;
+  const changes=new Map(), impact={...removed,shares:{...removed.shares}};
+  // Only correct rounding. Even an imported outlier cannot trigger a
+  // loop proportional to the amount or a rewrite of its historical split.
+  for (let count=0;count<=ids.length;count++) {
+    const low=ids.reduce((a,b)=>owed[b]<owed[a]?b:a);
+    const high=ids.reduce((a,b)=>owed[b]>owed[a]?b:a);
+    if (owed[high]-owed[low]<=1) return changes.size?{changes,impact}:undefined;
+    // The original shares differed by at most one. A gap of two means
+    // the lower-cost person received more credit on at least one row.
+    const row=credits.find(e=>{
+      const s=changes.get(e.id)?.after || e.shares;
+      return s[low]>s[high];
+    });
+    if (!row) return;
+    if (!changes.has(row.id)) changes.set(row.id,{before:row.shares,after:{...row.shares}});
+    const {after}=changes.get(row.id);
+    after[low]--;after[high]++;
+    owed[low]++;owed[high]--;
+    impact.shares[low]++;impact.shares[high]--;
+  }
+}
+
+// Only the current page retains the removed row and any adjusted cents.
+// Restore both in one conditional write, never rebase onto another edit.
 export function restoreExpense(t,row,index,operation) {
-  const expenses=t.expenses.slice();
+  const expenses=t.expenses.map(e=>operation.changes?.has(e.id)
+    ? {...e,shares:operation.changes.get(e.id).before} : e);
   expenses.splice(index,0,row);
   operation.restore=true;
   return saveTrip(t,{...t,expenses},operation);
