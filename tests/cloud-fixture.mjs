@@ -8,7 +8,10 @@ import { openDatabase } from '../services/sync/database.mjs';
 import worker from '../dist/server/index.js';
 
 const require=createRequire(import.meta.url);
-const { chromium }=require(require.resolve('playwright-core',{paths:['.cache/browser']}));
+const engine=process.env.SNOWSHARE_BROWSER || 'chrome';
+assert(['chrome','webkit'].includes(engine),'Choose chrome or webkit');
+if(engine==='webkit') process.env.PLAYWRIGHT_BROWSERS_PATH=process.cwd()+'/.cache/webkit';
+const { chromium,webkit }=require(require.resolve('playwright-core',{paths:['.cache/browser']}));
 const db=openDatabase(':memory:');
 const shots='.cache/'+(process.env.EVIDENCE || 'cloud-browser');
 await mkdir(shots,{recursive:true});
@@ -108,7 +111,10 @@ export async function start(options={}){
   interactive=!!options.interactive;
   app.listen(0,'127.0.0.1');await once(app,'listening');
   url='http://127.0.0.1:'+app.address().port+'/';
-  browser=await chromium.launch({headless:!interactive,channel:'chrome',args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  browser=engine==='webkit'
+    ? await webkit.launch({headless:!interactive})
+    : await chromium.launch({headless:!interactive,channel:'chrome',args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  console.log('BROWSER',engine,browser.version());
 }
 export async function stop() {
   await browser?.close();

@@ -74,4 +74,21 @@
 
 在 test_main 下先运行 npm run check、npm run build:worker、npm run check:versions、npm test。Node 需支持 node:sqlite，浏览器脚本使用本机 Chrome 和项目 .cache/browser 下的 playwright-core。工作区约定为主仓库的 .worktrees/test_main，核对业务源无差异后，可复制主仓库生成的 dist/version.js 到同一相对路径，运行 node scripts/build-worker.mjs，再用 cmp 核对两个 dist/server/index.js 完全一致。测试完成后在测试区重新执行标准构建，恢复分支自己的标记。
 
-依次运行 node tests/cloud-browser.mjs、node tests/sessions.mjs、node tests/mobile.mjs、node tests/flows.mjs、node tests/upgrade-cloud.mjs、node tests/files.mjs、node tests/tahoe.mjs 及 node tests/cloud-long.mjs 12。另运行 tests/preview.command --check 可无界面验证三位虚构来宾的演练入口。省略 --check 可手动试用，关闭全部演练窗口后内存数据库消失。请勿填写真实账目。
+### 浏览器回归
+
+在 test_main 根目录使用 Node 22.13 或更高版本。无须提供真实账号或线上凭据。测试使用隔离 Chrome 或 Playwright WebKit，后者不能替代真实 iPhone 的登录与软键盘验收。
+
+- 默认用 `node tests/check-browser.mjs` 跑 Chrome。运行时只需要本机 Chrome 和项目测试区的 Playwright Core。
+- 用 `node tests/check-browser.mjs webkit` 跑 WebKit，或 `node tests/check-browser.mjs both` 顺序运行两个引擎。任一子进程失败时总结果也会失败。每次运行的图像分别放入测试区 `.cache/` 下的版本目录。
+- 缺少依赖时在本测试区执行下列命令。第二条仅为 WebKit 准备独立的引擎与辅助程序。
+
+```sh
+npm install --prefix .cache/browser --no-save --no-package-lock playwright-core@1.66.1
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/webkit" node .cache/browser/node_modules/playwright-core/cli.js install webkit
+```
+
+共同脚本含 drafts、mobile、invite-entry、cloud-browser、flows、files、sessions、settlement-races、directory、tahoe。覆盖高字号、键盘、误删、加入结果不明、退出、旧账、下载、跨日、并发还款、多页目录和三端两轮结清。upgrade-cloud 的旧缓存场景专用 Chrome。
+
+### 长时间记账及演练
+
+`node tests/cloud-long.mjs 12` 运行常规三端断网演练。可按需要指定 3 到 100 轮。逐轮独立复算净额、名单、每人的份额以及三端最终版本。另用 `node tests/preview.mjs --check` 无界面验证三人演练入口。需要手动试用时启动 `tests/preview.command`，仅填虚构信息，关闭全部演练窗口后内存数据库消失。
