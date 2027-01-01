@@ -78,12 +78,12 @@ export async function handleApi(request, db) {
       const registered = await query('INSERT OR IGNORE INTO accounts(id,nickname,created) VALUES (?,?,?)',account,name,now).run();
       if (!changed(registered)) return error(409,'已经注册，请刷新进入你的旅程。');
     } else {
-      if (!profile) return error(403,'请先注册雪伴。');
+      if (!profile) return reply({error:'请先注册雪伴。',registrationRequired:true},403);
       await query('UPDATE accounts SET nickname=? WHERE id=?',name,account).run();
     }
     return reply({account,nickname:name},method === 'POST' ? 201 : 200);
   }
-  if (!profile) return error(403,'请先注册雪伴。');
+  if (!profile) return reply({error:'请先注册雪伴。',registrationRequired:true},403);
   if (url.pathname === '/api/account' && method === 'DELETE' && input.confirm === true) {
     const result=await query('DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM journey_access WHERE account=?)',account,account).run();
     return changed(result)?reply({deleted:true}):error(409,'请先处理账号中的旅程。');
@@ -111,8 +111,8 @@ export async function handleApi(request, db) {
     const body = JSON.stringify(trip);
     // Both statements run in a single D1 transaction. A retry cannot reassign ownership.
     const [added] = await db.batch([
-      query('INSERT OR IGNORE INTO journeys(id,owner,body,revision,created,modified) SELECT ?,?,?,1,?,? WHERE '+quota,
-        id,account,body,now,now,account),
+      query('INSERT OR IGNORE INTO journeys(id,owner,body,revision,created,modified) SELECT ?,?,?,1,?,? WHERE '+quota+' AND NOT EXISTS(SELECT 1 FROM retired_journeys WHERE id=?)',
+        id,account,body,now,now,account,id),
       query('INSERT OR IGNORE INTO journey_access(journey,account,member) SELECT id,owner,? FROM journeys WHERE id=? AND owner=? AND revision=1',
         input.me,id,account)
     ]);
@@ -168,7 +168,10 @@ export async function handleApi(request, db) {
   const rev = row.revision;
   if (method === 'DELETE') {
     if (!owner) return missing();
-    const deleted = await query('DELETE FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev).run();
+    const [,deleted] = await db.batch([
+      query('INSERT INTO retired_journeys(id) SELECT id FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev),
+      query('DELETE FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev)
+    ]);
     return changed(deleted) ? reply({deleted:true}) : stale();
   }
   if (method === 'PUT') {

@@ -33,3 +33,8 @@ export const access = sqliteTable('journey_access', {
   primaryKey({ columns: [t.account, t.journey] }),
   uniqueIndex('claimed_member').on(t.journey, t.member),
 ]);
+
+// Only an opaque ID survives deletion, never the journey, link or owner.
+export const retiredJourneys = sqliteTable('retired_journeys', {
+  id: text('id').primaryKey(),
+});

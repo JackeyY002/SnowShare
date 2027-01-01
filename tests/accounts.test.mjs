@@ -155,3 +155,32 @@ test('旧版仅限已注册用户用原密钥只读恢复，旧写入口关闭',
   await user('legacy/'+id,'PUT',{},404,extra);
   await user('trips/'+id,'PUT',{},404,extra);
 });
+
+test('已删除的旅程不接受迟到的创建重试，也不恢复任何访问权', async t=>{
+  const {a,b,id,path,input}=await create(t);
+  await a(path,'DELETE',{revision:1});
+  await a(path,'POST',input,409);
+  await b(path,'POST',input,409);
+  assert.deepEqual((await a('books')).books,[]);
+  await a(path,'GET',undefined,404);
+  await a('account','DELETE',{confirm:true});
+});
+
+test('协作者可写，不能管理。换链、离开或停止共享后拒绝旧表单', async t=>{
+  const {a,b,path,join,trip,invite}=await create(t);
+  const key=await invite();
+  await b(join,'POST',{member:'p2',revision:2},200,key);
+  await b(path,'PATCH',{revision:3,action:'stop'},404);
+  const edit={trip:{...trip,name:'共同出行'},revision:3,writeId:randomUUID()};
+  await b(path,'PUT',edit);
+  assert.equal((await a(path)).trip.name,edit.trip.name);
+  await a(path,'PATCH',{action:'rotate',revision:3},409);
+  await b(path,'PATCH',{action:'leave',revision:4});
+  await b(path,'PUT',edit,404);
+  await b(join,'POST',{member:'p2',revision:5},200,key);
+  assert.equal((await b(path)).trip.members.length,trip.members.length);
+  await a(path,'PATCH',{action:'stop',revision:6});
+  const refusal=await b(path,'PUT',edit,404);
+  assert.deepEqual(Object.keys(refusal),['error']);
+  await b(path,'GET',undefined,404);
+});

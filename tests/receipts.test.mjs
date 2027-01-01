@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { demoState, uid } from '../dist/ledger.js';
+import { sharedData } from '../dist/shared.js';
+import { openDatabase } from '../services/sync/database.mjs';
+import { handleApi } from '../services/sync/api.js';
+import { request, saveTrip, readTrip, createTrip, forgetAccount } from '../dist/sync.js';
+
+async function setup(t) {
+  const db = openDatabase(':memory:');
+  const prev = global.fetch;
+  forgetAccount();
+  const flags = {drop:'', attempts:0};
+  t.after(()=>{db.close();global.fetch=prev;forgetAccount();});
+  Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+  global.fetch = async (path,options)=>{
+    const headers={...options.headers,'oai-authenticated-user-id':'test','oai-authenticated-user-email':'test@example.invalid'};
+    const writing=options.method==='PUT';
+    if (writing) flags.attempts++;
+    if (writing && flags.drop==='before') throw Error('not delivered');
+    const result=await handleApi(new Request('https://example.invalid'+path,{...options,headers}),db);
+    if (writing && flags.drop==='after' && result.ok) throw Error('lost reply');
+    return result;
+  };
+  await request('account');
+  await request('account','POST',{nickname:'A'});
+  const trip=demoState().trips[0];
+  const base=await createTrip({...trip,id:uid(),expenses:[],transfers:[]});
+  const write = async (change)=>{
+    const current=await readTrip(base.id);
+    change(current);
+    await request('books/'+base.id,'PUT',{trip:sharedData(current),revision:current.sync.revision,writeId:uid()});
+  };
+  return {flags,base,write,expense:trip.expenses[0],payment:{from:'p2',to:'p1',date:trip.start,amount:4000,id:uid()}};
+}
+for (const key of ['expenses','transfers']) {
+  test(key+' receipt lost at r2, another device deletes at r3, retry must keep r3', async t=>{
+    const {flags,base,write,expense,payment}=await setup(t);
+    const draft={...base,[key]:[key==='expenses'?expense:payment]};
+    const intent={};
+    flags.drop='after';
+    await assert.rejects(saveTrip(base,draft,intent));
+    flags.drop='';
+    assert.equal((await readTrip(base.id)).sync.revision,2);
+    await write(trip=>trip[key]=[]);
+    const latest=await saveTrip(base,draft,intent);
+    assert.deepEqual([latest.sync.revision, latest[key].length],[3,0]);
+    assert.equal(flags.attempts,2);
+  });
+}
+
+for(const key of ['expenses','transfers']) {
+  test(key+' retries check for later edits, independent identical payments and changed input',async t=>{
+    const {flags,base,write,expense,payment}=await setup(t);
+    const row=key==='expenses'?expense:payment;
+    const draft={...base,[key]:[row]}, intent={};
+    flags.drop='after';
+    await assert.rejects(saveTrip(base,draft,intent),{unknown:true});
+    flags.drop='';
+    const extra={...row,id:uid()};
+    await write(trip=>trip[key].push(extra));
+    const edited={...draft,name:'新名字'};
+    await assert.rejects(saveTrip(base,edited,intent),/输入有变化/);
+    const both=await saveTrip(base,draft,intent);
+    assert.deepEqual(both[key],[row,extra]);
+    assert.equal(flags.attempts,2);
+    const pending={};
+    const next={...both,name:'再次修改'};
+    flags.drop='after';
+    await assert.rejects(saveTrip(both,next,pending));
+    flags.drop='';
+    await write(trip=>{
+      trip.name='更新';
+      if (key==='expenses') trip[key][0].title='已调整';
+      else trip[key][0].amount=2000;
+    });
+    const fresh=await saveTrip(both,next,pending);
+    assert.equal(fresh.name,'更新');
+    assert.equal(fresh.sync.revision,5);
+    assert.equal(key==='expenses'?fresh[key][0].title:fresh[key][0].amount,key==='expenses'?'已调整':2000);
+  });
+  test(key+' delivery failed, retry once against a newer unrelated change',async t=>{
+    const {flags,base,write,expense,payment}=await setup(t);
+    const draft={...base,[key]:[key==='expenses'?expense:payment]}, intent={};
+    flags.drop='before';
+    await assert.rejects(saveTrip(base,draft,intent),{unknown:true});
+    flags.drop='';
+    await write(trip=>trip.name='其他编辑');
+    const fresh=await saveTrip(base,draft,intent);
+    assert.equal(fresh.sync.revision,3);
+    assert.equal(fresh.name,'其他编辑');
+    assert.deepEqual(fresh[key],draft[key]);
+  });
+  test(key+' expired receipt never replays a deleted record',async t=>{
+    const {flags,base,write,expense,payment}=await setup(t);
+    const draft={...base,[key]:[key==='expenses'?expense:payment]},intent={};
+    flags.drop='after';
+    await assert.rejects(saveTrip(base,draft,intent));
+    flags.drop='';
+    for(let i=0;i<128;i++) await write(trip=>{trip.name='更新'+i;trip[key]=[];});
+    await assert.rejects(saveTrip(base,draft,intent),/无法核对/);
+    const current=await readTrip(base.id);
+    assert.equal(current.sync.revision,130);
+    assert.deepEqual(current[key],[]);
+  });
+}
+
+test('两端编辑或改删同笔时保留服务器先写版本',async t=>{
+  const {base,write,expense}=await setup(t);
+  await write(trip=>trip.expenses.push(expense));
+  const first=await readTrip(base.id);
+  await write(trip=>trip.expenses[0].title='先保存');
+  const edit={...first,expenses:[{...expense,title:'晚保存'}]};
+  await assert.rejects(saveTrip(first,edit),/未覆盖/);
+  await assert.rejects(saveTrip(first,{...first,expenses:[]}),/未覆盖/);
+  assert.equal((await readTrip(base.id)).expenses[0].title,'先保存');
+  await write(trip=>trip.expenses=[]);
+  await assert.rejects(saveTrip(first,edit),/未覆盖/);
+  assert.deepEqual((await readTrip(base.id)).expenses,[]);
+});
+for (const keep of [false,true]) test('两端同时记 40，核对后保留'+(keep?'两':'一')+'笔，期间第三人记账',async t=>{
+  const {base,write,expense,payment}=await setup(t);
+  const mine={...base,transfers:[payment]};
+  const other={...payment,id:uid()};
+  await write(trip=>trip.transfers.push(other));
+  let prompts=0;
+  const oldWindow=global.window;
+  t.after(()=>{global.window=oldWindow;});
+  global.window={confirm:()=>{prompts++;return keep;}};
+  const fetch=global.fetch;
+  global.fetch=async (path,opt)=>{
+    const result=await fetch(path,opt);
+    if(opt.headers['X-Snowshare-Write'] && !prompts) await write(trip=>trip.expenses.push(expense));
+    return result;
+  };
+  await saveTrip(base,mine);
+  const latest=await readTrip(base.id);
+  assert.equal(prompts,1);
+  assert.deepEqual(latest.expenses,[expense]);
+  assert.deepEqual(latest.transfers,keep?[other,payment]:[other]);
+});
