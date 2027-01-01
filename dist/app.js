@@ -34,6 +34,7 @@ let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose, returnToEditor, modalJourney=null;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
 let refreshQueued=false, reviewedExpense=null, pageChange=0;
+let lastRead=0, nextWelcomeCheck=0;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
@@ -596,6 +597,19 @@ function enterJourney(id,replace=false) {
   uncertain=missed.has(id);
   setPage('overview');
   refresh();
+
+  // Let a friend see the first receipt and a quick correction without
+  // making idle polling more frequent. These reads must never queue.
+  const visit=++pageChange, start=performance.now();
+  if (!trip()?.sync?.shared || start<nextWelcomeCheck) return;
+  nextWelcomeCheck=start+30000;
+  for (const delay of [2500,5500]) setTimeout(()=>{
+    const now=performance.now();
+    if (visit!==pageChange || viewId!==id || !trip()?.sync?.shared ||
+        now-start>delay+1000 || now-lastRead<1000 ||
+        saving || loading || $('#modal').open) return;
+    refresh();
+  },delay);
 }
 function books() {
   reviewingExit=null;
@@ -1895,6 +1909,7 @@ async function refresh() {
   // login or permission change. Coalesce that burst into one trailing read.
   if (loading || saving) {refreshQueued=true;return;}
   refreshQueued=false;
+  lastRead=performance.now();
   const token=epoch, focus=viewId;
   loading=true;
   try {
