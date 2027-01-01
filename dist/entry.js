@@ -287,7 +287,21 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
     portions.forEach((el,i)=>el.textContent=shares?money(shares[beneficiaries[i].id]):'');
     $('#form-error').classList.remove('visible');
   }
-  input.oninput=receiver.onchange=preview;
+  const receiverHint=document.createElement('small');
+  receiver.after(receiverHint);
+  function showReceiver() {
+    const name=receiver.selectedOptions[0].text;
+    const room=receiver.offsetWidth/parseFloat(getComputedStyle(receiver).fontSize);
+    receiverHint.textContent=receiver.value && name.length+1.8>room?'已选 '+name:'';
+    receiverHint.hidden=!receiverHint.textContent;
+  }
+  input.oninput=preview;
+  receiver.onchange=()=>{
+    showReceiver();
+    preview();
+    receiver.scrollIntoView({block:'center',behavior:'instant'});
+  };
+  showReceiver();
   preview();(full?receiver:input).focus({preventScroll:true});
   return {save(){
     const cents=toCents(input.value), shares=split(cents);

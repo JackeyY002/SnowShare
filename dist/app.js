@@ -337,32 +337,54 @@ function setupFind(t,prior) {
   const names=new Set(members.values());
   const data=new Map(t.expenses.map(e=>[e.id,e]));
   const rows=[...document.querySelectorAll('.expense-row')];
+  let day;
+  const entries=rows.map(row=>{
+    if(row.previousElementSibling?.classList.contains('day')) day=row.previousElementSibling;
+    const e=data.get(row.dataset.editExpense);
+    return {row,day,e,title:nicknameKey(e.title)};
+  });
   function filter() {
     const query=nicknameKey(input.value).replace(/([$¥€])\s+/g,'$1');
     const words=query?query.split(' '):[];
     const credit=words.includes('退款');
-    const matches=words.map(word=>{
-      if (/^-?[$¥€]?(?:\d+|\d*[.,]\d{1,2})$/.test(word)) {
-        let value;
-        try {value=toCents(word.replace(/^-?[$¥€]?/,''),Number.MAX_SAFE_INTEGER);}
-        catch {return ()=>false;}
-        const refund=credit || word.startsWith('-');
-        return e=>e.amount===value && (e.kind==='refund')===refund;
+    const checks=[],text=[];
+    for (const word of words) {
+      if (word==='退款') {checks.push(e=>e.kind==='refund');continue;}
+      // Accept formatted prices only when looking up a receipt. Input on
+      // the expense form still requires an unambiguous decimal amount.
+      let price=word.replace(/^-?(?:ca\$|[$¥€])?/,'');
+      if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(price)) price=price.replaceAll(',','');
+      if (!/^(?:\d+|\d*[.,]\d{1,2})$/.test(price)) {text.push(word);continue;}
+      let value;
+      try {value=toCents(price,Number.MAX_SAFE_INTEGER);}
+      catch {value=null;}
+      const refund=credit || word.startsWith('-');
+      checks.push(e=>e.amount===value && (e.kind==='refund')===refund);
+    }
+    const name=text.join(' ');
+    if (names.has(name)) checks.push(e=>members.get(e.payer)===name);
+    else for (const word of text) {
+      if (word==='我') checks.push(e=>e.payer===t.me);
+      else if (names.has(word)) checks.push(e=>members.get(e.payer)===word);
+      else checks.push((e,title)=>members.get(e.payer).includes(word) || title.includes(word));
+    }
+    const exactTitle=text.length && !names.has(name) && !text.includes('我') && !credit;
+    const days=new Map();
+    // WebKit otherwise reflows a long ledger for each changed row. Keep the
+    // input in place and batch visibility updates on the detached list.
+    const section=$('#expenses-region'), parent=section.parentNode;
+    let n=0;
+    if (rows.length>=200) section.remove();
+    try {
+      for (const {row,day,e,title} of entries) {
+        const visible=!!(exactTitle && query===title) || checks.every(test=>test(e,title));
+        if (row.hidden===visible) row.hidden=!visible;
+        if (visible) n++;
+        days.set(day,days.get(day) || visible);
       }
-      if (word==='我') return e=>e.payer===t.me;
-      if (word==='退款') return e=>e.kind==='refund';
-      if (names.has(word)) return e=>members.get(e.payer)===word;
-      return e=>members.get(e.payer).includes(word) || nicknameKey(e.title).includes(word);
-    });
-    let heading,n=0;
-    for (const row of rows) {
-      if (row.previousElementSibling?.classList.contains('day')) {
-        heading=row.previousElementSibling;
-        heading.hidden=true;
-      }
-      const e=data.get(row.dataset.editExpense);
-      row.hidden=!matches.every(test=>test(e));
-      if (!row.hidden) {heading.hidden=false;n++;}
+      for (const [heading,any] of days) if (heading.hidden===any) heading.hidden=!any;
+    } finally {
+      if (!section.parentNode) parent.append(section);
     }
     count.textContent=!query?'试试「小林 18」查付款人和整笔金额':
       n?'找到 '+n+' / '+rows.length+' 笔，合计仍为全程金额':'没有找到这笔支出，试试其他金额或名字。';
@@ -377,9 +399,15 @@ function setupFind(t,prior) {
   }
   button.onclick=()=>{
     show(panel.hidden);
-    (panel.hidden?button:input).focus();
+    if (panel.hidden && rows.length<16) {
+      button.remove();panel.remove();
+      $('[data-page=overview]').focus();
+    } else (panel.hidden?button:input).focus();
   };
   input.oninput=filter;
+  input.onfocus=()=>{
+    if (window.innerHeight<=560) panel.scrollIntoView({block:'start',behavior:'instant'});
+  };
   input.onkeydown=event=>{
     if (event.isComposing) return;
     if (event.key==='Escape') {event.preventDefault();button.click();}
@@ -409,12 +437,12 @@ function render(resetFind=false) {
     return;
   }
   const costs = page==='overview';
-  const find=costs && t.expenses.length>=16;
   const key=t.id+'/'+t.me;
-  const old=find && !resetFind && $('#find-controls:not([hidden]) #expense-query');
+  const old=costs && !resetFind && $('#find-controls:not([hidden]) #expense-query');
   const prior=old && old.dataset.owner===key && {
     text:old.value,cursor:document.activeElement===old?[old.selectionStart,old.selectionEnd]:null,
   };
+  const find=costs && (t.expenses.length>=16 || !!prior);
   $('#app').innerHTML=`<main id="main" class="ledger">
     ${ledgerHeader(t)}
     ${reviewingExit===t.id?`<aside class="exit-guide">${exitPath(t)} <button class="text-button" data-action="delete-account">返回清单</button></aside>`:''}
@@ -1166,7 +1194,10 @@ document.addEventListener('click',event=>{
     else if(el.dataset.revoke) confirmBinding(el.dataset.revoke,'revoke');
     else if(el.dataset.page) setPage(el.dataset.page);
     else if(el.dataset.trip) enterJourney(el.dataset.trip);
-    else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
+    else if(el.dataset.editExpense) {
+      if (el.classList.contains('expense-row')) el.focus({preventScroll:true});
+      expenseModal(el.dataset.editExpense);
+    }
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
     else if(el.dataset.undoTransfer) undoTransfer(el.dataset.undoTransfer);
     else if(el.dataset.deleteExpense) deleteExpense(el.dataset.deleteExpense);
@@ -1227,7 +1258,11 @@ $('#modal').addEventListener('close',()=>{
     returnToEditor=null;edited=false;intent={};expenseDraft=null;
     $('#modal').replaceChildren();
     if (focusAfterClose && (!document.activeElement || document.activeElement===document.body)) {
-      ($(focusAfterClose) || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
+      let target=$(focusAfterClose);
+      if ((!target || target.hidden) && $('#find-controls:not([hidden])')) {
+        target=$('.expense-row:not([hidden])') || $('#find-expenses');
+      }
+      (target || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
     }
     focusAfterClose=null;
     if (!openPendingInvite()) refresh();

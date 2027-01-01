@@ -365,3 +365,8 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   #find-expenses {margin-left:auto}
   #find-expenses+.add-zone {margin-left:0}
 }
+
+@media(max-height:560px) and (max-width:600px) {
+  .sheet:has(#expense-query:focus) .add-zone {display:none}
+}
+#expense-payer+small {overflow-wrap:anywhere}
