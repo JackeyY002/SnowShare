@@ -48,7 +48,7 @@ const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWi
 async function device(name,width=390) {
   const context=await browser.newContext({viewport:{width,height:width<=430?844:920},locale:'zh-CN',isMobile:width<600,hasTouch:width<600,extraHTTPHeaders:name?{'x-fixture':name}:{}});
   await context.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
-  await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{async writeText(t){this.copy=t;}}}));
+  if (!interactive) await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{async writeText(t){this.copy=t;}}}));
   const page=await context.newPage();
   page.on('pageerror',err=>{errors++;console.error('PAGE ERROR',err.name,err.stack?.match(/(app|entry|sync)\.js:\d+:\d+/)?.[0]);});
   page.setDefaultTimeout(7000);
@@ -103,10 +103,12 @@ const payment=async(p,amount)=>{
   if(amount)await p.fill('#transfer-amount',amount);
   await click(p,'#confirm-button');await modalClosed(p);
 };
-export async function start(){
+let interactive=false;
+export async function start(options={}){
+  interactive=!!options.interactive;
   app.listen(0,'127.0.0.1');await once(app,'listening');
   url='http://127.0.0.1:'+app.address().port+'/';
-  browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  browser=await chromium.launch({headless:!interactive,channel:'chrome',args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
 }
 export async function stop() {
   await browser?.close();

@@ -1,0 +1,77 @@
+# SnowShare 2.0 · 回归对照
+
+旧版测试基准为 333c9a0，对应产品 552abeb。编号按原文件中 test 的顺序。新单测入口为 npm test，浏览器脚本要单独运行。只使用回环端口、虚构身份和隔离库，未包含真实云端结果。
+
+## 旧 35 项
+
+### ledger.test.mjs 全部原位保留
+
+| 原序 | 覆盖 |
+|---|---|
+| 01 | 整数分与非法输入 |
+| 02 | 一分尾差与小于人数的金额 |
+| 03 | 权重、人晚、自定义分摊 |
+| 04 | 1 至 50 人守恒 |
+| 05 | 垫付、消费与未参与租赁 |
+| 06 | 付款人不参与及部分还款 |
+| 07 | 结清、撤销与补记 |
+| 08 | 无效引用、重名、日期及损坏数据 |
+| 09 | 先还后删形成反向余额 |
+| 10 | 还款顺序不改变剩余方案 |
+
+### ski-trips.test.mjs 全部原位保留
+
+| 原序 | 覆盖 |
+|---|---|
+| 01 | 按夜入住与按人晚 |
+| 02 | 两段车程与分组变化不影响原账 |
+| 03 | 还款与退款 |
+| 04 | 分项、税、小费与折扣尾差 |
+| 05 | 十二人不同小组小额守恒 |
+| 06 | 分项错配与坏文件 |
+| 07 | 100 趟导入及活动旅程，云端另测 accounts 11 |
+| 08 | 大中文文件，单趟请求上限另测 accounts 11 |
+| 09 | 超过 24 MiB 的文件提前拒绝 |
+
+### sharing.test.mjs 的 16 项
+
+原文件原样保留在 legacy-v1，仅供追溯。原相对路径及 /api/trips 已失效，不作为新版可执行套件。A 表示 accounts.test.mjs，M 表示 merge.test.mjs，R 表示 receipts.test.mjs。
+
+| 原序 | 处理与新版反例 |
+|---|---|
+| 01 | 移植 A2–4、9。受邀读写及凭据隔离。退役 since 省略正文和不返回 me 的匿名协议 |
+| 02 | 移植 A10、R3–8。其他人改账后按原编号查询，回执集不外泄，过期拒绝自动重写 |
+| 03 | 移植 A3–4、9。无效链接、成员权限、换链及停止共享 |
+| 04 | 停止共享清空所有账目这一行为已退役。A4 保留领队私账，A8 保证真删除后迟到创建不复活 |
+| 05 | 移植 A5、10。坏账、付款人、分组、成员及同额错配，版本和正文不变 |
+| 06 | 移植 A10。错误自定义金额拒绝，缺省 values 的旧账保留 |
+| 07 | 移植 A5、10 和 R1–8。重放创建与写入不回滚后续变更 |
+| 08 | 移植 R4、7，tahoe 与 cloud-long。离线重试合并，逐项读回 |
+| 09 | 移植 M1。只标记两端独立新增的相同支出 |
+| 10 | 移植 R9。同笔改改及改删均不覆盖先写版本 |
+| 11 | 移植 M2、R10–11、tahoe 调用的 double-payment。同时记转账要核对，保留一笔或两笔，第三端仍可写入 |
+| 12 | 移植 M3。相邻日期同额需核对，间隔两天保留。跨时区弹窗文案未在真机核验 |
+| 13 | 移植 M4。一对多冲突不按一对一处理 |
+| 14 | 移植 R6 与 M5。真实两笔等额还款均保留，后续修改丢回执不回退 |
+| 15 | 移植 R6。首笔丢回执后另一端添加同额记录，两条原 ID 均在 |
+| 16 | 移植 M5。共同 ID 不参与第二笔核对 |
+
+## 旧七份浏览器脚本
+
+旧脚本依赖匿名接口或离线持久化，仅保留历史。以下文件名均在 tests 内，以 .mjs 结尾。
+
+| 旧脚本 | 账号版替代和边界 |
+|---|---|
+| journeys | sessions、flows、tahoe。空首页、两条创建路线、认领、补名、同名旅程与重开。不能再共用一个已认领的身份 |
+| browser | cloud-browser、flows、files、mobile。编辑、双标签、导出导入及窄屏。取消浏览器本地配额测试 |
+| interaction | mobile、tahoe。十二人、金额、部分名单复用、撤销与个人清单。输入法事件及短视口为模拟 |
+| collaboration | tahoe、cloud-long、receipts.test。离线重试、同额两种决定及第三人修改。关页补传退役 |
+| upgrade | upgrade-cloud、recover-cloud.test、files。使用 1.3.1 已安装的真实模块缓存与新应用，保护旧数据。新版离线可重开退役 |
+| recovery | sessions、accounts.test、receipts.test。丢回执、撤权、延迟响应、认领竞争。旧队列和匿名登录退役 |
+| long-session | cloud-long。十二人三端，逐轮卸载页面、切换付款人、断网、还款、撤销，校验 ID、分摊和净额 |
+
+## 复现
+
+在 test_main 下先运行 npm run check、npm run build:worker、npm run check:versions、npm test。Node 需支持 node:sqlite，浏览器脚本使用本机 Chrome 和项目 .cache/browser 下的 playwright-core。工作区约定为主仓库的 .worktrees/test_main，核对业务源无差异后，可复制主仓库生成的 dist/version.js 到同一相对路径，运行 node scripts/build-worker.mjs，再用 cmp 核对两个 dist/server/index.js 完全一致。测试完成后在测试区重新执行标准构建，恢复分支自己的标记。
+
+依次运行 node tests/cloud-browser.mjs、node tests/sessions.mjs、node tests/mobile.mjs、node tests/flows.mjs、node tests/upgrade-cloud.mjs、node tests/files.mjs、node tests/tahoe.mjs 及 node tests/cloud-long.mjs 12。另运行 tests/preview.command --check 可无界面验证三位虚构来宾的演练入口。省略 --check 可手动试用，关闭全部演练窗口后内存数据库消失。请勿填写真实账目。

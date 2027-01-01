@@ -219,3 +219,21 @@ test('非法成员、分组、同额错配与个人分摊不能修改版本，�
   assert(!('receipts' in hit.trip));
   assert.equal((await b(path,'GET',undefined,200,{'x-snowshare-write':randomUUID()})).applied,false);
 });
+
+test('云端上限按账号计算，满额可核对原创建，不可加入第 101 趟',async t=>{
+  const {a,b,join,input,invite,trip}=await create(t);
+  const key=await invite();
+  let last;
+  for(let i=0;i<100;i++){
+    last='books/'+randomUUID();
+    await b(last,'POST',input,201);
+  }
+  await b(last,'POST',input);
+  await b('books/'+randomUUID(),'POST',input,422);
+  await b(join,'POST',{member:'p2',revision:2},422,key);
+  assert.equal((await b('books')).books.length,100);
+  assert.equal((await a('books')).books.length,1);
+  const huge={...trip,expenses:Array.from({length:640},(_,i)=>({...trip.expenses[0],id:'e'+i,note:'费'.repeat(400)}))};
+  await a('books/'+randomUUID(),'POST',{...input,trip:huge},400);
+  assert.equal((await a('books')).books.length,1);
+});

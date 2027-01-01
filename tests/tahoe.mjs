@@ -1,3 +1,4 @@
+import {checkDoublePayment} from './double-payment.mjs';
 // Independent integer-cent oracle. Never derive expected values from the ledger implementation.
 import {assert,run,url,click,action,close,device,register,newBook,expense,save,inspect,modalClosed,
   net,latest,bookId,ready,fit,shot} from './cloud-fixture.mjs';
@@ -142,7 +143,7 @@ async function route(solo) {
     }
     return original;
   }
-  await all(initial,6,0);
+  const beforePayments=await all(initial,6,0);
   console.log('PASS',solo?'solo + offline':'prefill + online','3 fresh accounts; 151501 / 71499; exact cents');
   const winter=await make(3,320);await join(winter,3);await latest(a,id);await net(a,initial);
   await settle(a,sent[0],9900);await net(a,partial);
@@ -174,5 +175,6 @@ async function route(solo) {
   for(const row of sent.slice(6))await settle(a,row);
   await all(zero,7,9);
   for(const p of [a,c,l,winter])await p.context().close();
+  if(!solo)for(const keep of [false,true])await checkDoublePayment(beforePayments,keep);
 }
 await run(async()=>{await route(false);await route(true);});
