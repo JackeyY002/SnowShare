@@ -325,6 +325,8 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     }
     if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+    // A previously unused name may now have a claimant or a share.
+    if (base.members.length>data.members.length) throw new Error('旅程有更新，未移除成员。请关闭窗口核对最新名单。');
     if (intent.comparison) checkCompared(original,remote,intent.comparison);
     verifySuggestion(remote,intent.suggestion);
     verifyEditContext(base,data,remote);
