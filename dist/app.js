@@ -1,56 +1,47 @@
 import { BUILD_VERSION } from './version.js';
 import { openEntry } from './entry.js';
-import { total, signed, splitNames, CATEGORIES, CURRENCIES, uid, toCents, allocate, balances, settlementPlan, validDate, validateState, demoState } from './ledger.js';
+import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate, validateState, demoState } from './ledger.js';
 
 import { STORAGE_KEY, persist, planImport, readBackup, exportBackup } from './storage.js';
 import { setupSharing } from './sync.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
-  mountain: '<path d="m2 19 7-13 5 9 3-5 5 9H2Z"/><path d="m6 11 3-5 3 5-3-1-3 1Z"/>',
-  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 7h6M9 11h6M9 15h3"/>',
-  wallet: '<path d="M20 8V5a1 1 0 0 0-1-1H6a3 3 0 0 0 0 6h15v10H6a3 3 0 0 1-3-3V7"/><path d="M21 13h-5v4h5"/>',
-  users: '<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a4 4 0 0 1 3 4v3"/>',
-  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m4 0h2m-8 3h2"/>',
-  pin: '<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
-  shield: '<path d="M12 3 4 6v5c0 5 8 10 8 10s8-5 8-10V6l-8-3Z"/><path d="m8 12 3 3 5-6"/>',
-  help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 4h.01"/>',
-  chevron: '<path d="m9 5 7 7-7 7"/>',
-  down: '<path d="m6 9 6 6 6-6"/>',
-  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
-  ticket: '<path d="M4 5h16v5a2 2 0 0 0 0 4v5H4v-5a2 2 0 0 0 0-4V5Z"/><path d="M15 5v3m0 3v2m0 3v3"/>',
-  bed: '<path d="M3 18v-5h18v5M3 21v-3h18v3M5 13V5h14v8M7 13V9h10v4"/>',
-  ski: '<path d="M7 3c-1 3 1 6 3 9l5 8c2 3 5 2 6 0M3 8l6 11c2 3 5 2 6 0M14 3l-6 18M18 3l-6 18M6 17l4 2"/>',
-  coffee: '<path d="M4 9h12v6a5 5 0 0 1-10 0V9M16 10h2a3 3 0 1 1 0 6h-2M3 21h16M7 3v3m4-4v4"/>',
-  car: '<path d="m5 7 2-4h10l2 4 2 4v7H3v-7l2-4ZM5 18v3m14-3v3M5 8h14M6 13h2m8 0h2"/>',
-  dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  trend: '<path d="M4 17V7m5 10v-4m5 4V4m5 13v-7M3 21h18"/>',
-  exchange: '<path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/>',
-  snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M3 10l4-1-1-4M18 19l-1-4 4-1M3 14l4 1-1 4M18 5l-1 4 4 1"/>',
-  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
-  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',
-  close: '<path d="m6 6 12 12M6 18 18 6"/>',
-  edit: '<path d="m15 4 5 5M4 20l5-1L21 7l-4-4L5 15l-1 5ZM13 20h8"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
-  file: '<path d="M5 3h10l4 4v14H5V3Zm10 0v5h4M8 12h8m-8 4h8"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  close:'<path d="M6 6l12 12M18 6 6 18"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  chevron:'<path d="m9 5 7 7-7 7"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  arrow:'<path d="M3 12h17m-7-7 7 7-7 7"/>',
+  invite:'<circle cx="9" cy="7.5" r="4"/><path d="M2 20a7 7 0 0 1 14 0m3-13v6m-3-3h6"/>',
+  edit:'<path d="m15.5 5.5 3 3M4 20l4.5-1 12-12a2.1 2.1 0 0 0-3-3l-12 12z"/>',
+  receipt:'<path d="m5 4 2-1 2.5 1 2.5-1 2.5 1 2.5-1 2 1v17l-3-1.5-4 1.5-4-1.5L5 21zM9 9h6m-6 4h4"/>',
+  download:'<path d="M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"/>',
+  upload:'<path d="M4 16v4h16v-4M12 15V3m-5 5 5-5 5 5"/>',
+  file:'<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/>',
 };
-const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.snow}</svg>`;
-const avatarColors = [['#e9eee2', '#6a805f'], ['#e3ecf1', '#6b91a2'], ['#f2e5df', '#bd8d79'], ['#eee7f0', '#9c83b0'], ['#f0ecdf', '#a39462'], ['#e1eeed', '#6b9d96']];
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#117451'],['#efe7ff','#6542aa'],['#ffdfeb','#ae375e'],['#dcf5f9','#147084']];
+const emptyBook = () => ({version:1,active:null,trips:[]});
+function readLocal(raw) {
+  if (raw === null) return emptyBook();
+  const data=validateState(JSON.parse(raw));
+  // The old app shipped an untouched example. Never hide an edited copy.
+  return data.trips.length===1 && data.trips[0].demo && JSON.stringify(data)===JSON.stringify(demoState())
+    ? emptyBook() : data;
+}
+
 let rawSnapshot = null, storageWarning = '', corruptRaw = null;
 let state;
 try {
   rawSnapshot = localStorage.getItem(STORAGE_KEY);
-  state = rawSnapshot ? validateState(JSON.parse(rawSnapshot)) : demoState();
+  state = readLocal(rawSnapshot);
 } catch (error) {
-  state = demoState();
-  if (rawSnapshot) { corruptRaw = rawSnapshot; storageWarning = '原有账本读取失败，已保留原始数据。请在“数据备份”中下载原始备份后，再导入有效账本。'; }
+  state = emptyBook();
+  if (rawSnapshot !== null) { corruptRaw = rawSnapshot; storageWarning = '原有账本读取失败，已保留原始数据。请在“数据备份”中下载原始备份后，再导入有效账本。'; }
   else storageWarning = '浏览器未允许本地保存，请先允许本网站使用本机存储。';
 }
-let page = 'overview', filter = 'all', query = '', expenseDraft = null, toastTimer;
+let page = 'overview', expenseDraft = null, toastTimer;
 const trip = () => state.trips.find(t => t.id === state.active) || state.trips[0];
 const person = id => trip().members.find(m => m.id === id);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -62,18 +53,17 @@ function money(cents, currency = trip().currency) {
   return formats.get(currency).format(cents / 100);
 }
 const shortDate = date => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
-const dateRange = t => t.start.replaceAll('-', '.') + (t.start===t.end ? '' : ' – ' +
-  t.end.slice(t.start.slice(0,4)===t.end.slice(0,4)?5:0).replaceAll('-', '.'));
+
 function avatar(id, t = trip()) {
   const i = t.members.findIndex(m => m.id === id), m = t.members[i], [bg, fg] = avatarColors[Math.max(0, i) % avatarColors.length];
-  return `<span class="avatar" style="--avatar-bg:${bg};--avatar-fg:${fg}" aria-hidden="true">${esc(m?.name.slice(0, 1) || '?')}</span>`;
+  return `<span class="avatar" style="--avatar-bg:${bg};--avatar-fg:${fg}" aria-hidden="true">${esc(m && Array.from(m.name)[0] || '?')}</span>`;
 }
 function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
 function commit(mutator, { recovery = false, fromSync = false } = {}) {
-  if (corruptRaw && !recovery) throw new Error('请先下载原始备份，并导入有效账本，以免覆盖原有数据。');
+  if (corruptRaw !== null && !recovery) throw new Error('请先下载原始备份，并导入有效账本，以免覆盖原有数据。');
   const next = structuredClone(state);
   mutator(next);
   rawSnapshot = persist(next, rawSnapshot);
@@ -85,106 +75,168 @@ function commit(mutator, { recovery = false, fromSync = false } = {}) {
 }
 const updateTrip = mutator => commit(s => mutator(s.trips.find(t => t.id === trip().id)));
 
-const mountainArt = `<svg class="hero-art" viewBox="0 0 800 270" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="sky" x2="1" y2="1"><stop stop-color="#24434c"/><stop offset="1" stop-color="#70908f"/></linearGradient><linearGradient id="snow" x2=".3" y2="1"><stop stop-color="#d9e9e7"/><stop offset="1" stop-color="#7d9ca1"/></linearGradient><linearGradient id="fade"><stop stop-color="#1f3b43"/><stop offset=".65" stop-color="#1f3b43" stop-opacity="0"/></linearGradient></defs><rect width="800" height="270" fill="url(#sky)"/><circle cx="609" cy="63" r="29" fill="#d6e3da" opacity=".65"/><path d="m45 260 176-167 42 29 89-74 99 115 67-69 58 50 42-23 182 154" fill="#83a3a6"/><path d="m166 183 55-90 42 29 89-74 71 84-51-26-22 17-20-24-40 47-24-11-29 40-19-18-52 26Z" fill="#c2d9d8"/><path d="m170 270 191-122 61 27 104-126 189 221" fill="url(#snow)"/><path d="m526 49-37 104 55-32-20 64 72 85h119L526 49Z" fill="#829fa3"/><path d="m526 49 49 57-30-11-14 17-21-5-28 43 44-101Z" fill="#e4eeeb"/><path d="m250 270 119-91 46 10 110-79-54 79 114 81Z" fill="#b4ced1"/><path d="m0 270 221-69 110 21 112-28 134 76" fill="#31565d"/><path d="M420 270c72-31 84-65 118-75s69 3 107-17 84-14 155-1v93Z" fill="#66888b"/><path d="M484 270c81-49 72-52 131-59s51-47 112-55" fill="none" stroke="#c7dada" stroke-width="3" opacity=".4"/><g fill="#294951"><path d="m700 216 14-32 14 32h-28Zm4-12 10-26 10 26Zm-3 27 13-32 14 32Z"/><path d="m732 245 18-42 18 42h-36Zm6-22 12-32 12 32Zm-8 39 20-44 20 44Z"/><path d="m659 236 10-23 10 23h-20Zm2 11 8-25 10 25Z"/></g><g stroke="#28474e" fill="none"><path d="M426 79 805 135" stroke-width="2"/><path d="M650 112v81m-15-84h30" stroke-width="3"/><path d="M544 97v19m-5 0h17v16h-17Zm203 10v17m-6 0h17v16h-17Z" stroke-width="2"/></g><g fill="#c4d9d5"><rect x="542" y="119" width="11" height="7" rx="1"/><rect x="744" y="147" width="11" height="6" rx="1"/></g><rect width="800" height="270" fill="url(#fade)"/></svg>`;
-const pageInfo = {
-  overview: ['行程总览', '把账交给雪伴，把时间留给雪山。', 'TRIP OVERVIEW'],
-  expenses: ['所有支出', '每一笔都记清，和滑雪搭子轻松分摊。', 'EXPENSES'],
-  settlements: ['结算分账', '谁付给谁，一目了然。', 'SETTLE UP'],
-  members: ['滑雪搭子', '一起上山，也把每个人的账算明白。', 'YOUR CREW'],
-  trips: ['我的行程', '一趟行程，一本清清楚楚的账。', 'YOUR ADVENTURES'],
-};
-function sidebar() {
-  const t = trip();
-  const nav = [['overview','grid','行程总览'], ['expenses','receipt','所有支出'], ['settlements','exchange','结算分账'], ['members','users','滑雪搭子']];
-  return `<div class="mobile-overlay" data-action="close-menu"></div><aside class="sidebar" aria-label="主要导航"><a class="brand" href="#" data-action="home"><span class="brand-mark">${icon('mountain')}</span><span><strong>雪伴</strong><small>SNOWSHARE</small></span></a><p class="nav-label">一起去滑雪</p><nav class="nav">${nav.map(([id, ic, label]) => `<button data-page="${id}" class="${page === id ? 'active' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(ic)}${label}${id === 'expenses' ? `<span class="count">${t.expenses.length}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-separator"></div><p class="nav-label">我的行程</p><div class="sidebar-trips">${state.trips.map(x => `<button class="trip-nav ${x.id === t.id ? 'selected' : ''}" data-trip="${x.id}" title="${esc(x.name)}"><span class="trip-dot"></span><span>${esc(x.name)}</span></button>`).join('')}</div><button class="new-trip" data-action="new-trip">${icon('plus')}开启新行程</button><nav class="nav"><button data-page="trips" class="${page === 'trips' ? 'active' : ''}">${icon('calendar')}查看全部行程</button></nav><div class="sidebar-bottom"><div class="sidebar-note">${icon('snow')}<strong>好朋友，只管尽兴滑。</strong>剩下的账，雪伴帮你算。</div><div class="sidebar-profile" data-action="manage-members">${avatar(t.me)}<span>${esc(person(t.me).name)}<small>切换我的身份</small></span>${icon('down')}</div></div></aside>`;
-}
-function pageHeading() {
-  const [title, ,eyebrow] = pageInfo[page];
-  let actions='';
-  if (page==='trips') actions=`<button class="button primary" data-action="new-trip">${icon('plus')}新建行程</button>`;
-  else if (page==='members') actions=`<button class="button" data-action="groups">${icon('car')}常用名单</button><button class="button primary" data-action="manage-members">${icon('users')}管理成员</button>`;
-  else if (page==='settlements') actions=`<button class="button" data-action="copy-settlement">${icon('file')}复制结算清单</button>`;
-  else actions=`<button class="button" data-action="share">${icon('users')}邀请雪友</button><button class="button primary" data-action="add-expense">${icon('plus')}记一笔</button>`;
-  return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1></div><div class="heading-actions">${actions}</div></div>`;
-}
-function hero() {
-  const t=trip();
-  return `<section class="hero" aria-label="当前行程">${mountainArt}<div class="hero-content">
-    <div class="hero-kicker">${t.demo?'示例行程':t.sync?'共享行程':'我的行程'} · ${esc(t.currency)}</div>
-    <h2>${esc(t.name)}</h2>
-    <div class="hero-meta"><span>${icon('pin')}${esc(t.location)}</span><span>${icon('calendar')}${dateRange(t)}</span></div>
-    <div class="hero-bottom"><button class="avatar-stack" data-page="members" aria-label="查看成员">${t.members.slice(0,6).map(m=>avatar(m.id)).join('')}</button><p>${t.members.length} 位雪友</p>
-      <button class="hero-action" data-action="${t.demo?'new-trip':'edit-trip'}">${icon(t.demo?'plus':'edit')}${t.demo?'开启自己的行程':'编辑行程'}</button></div>
-    </div></section>`;
-}
-function stats() {
-  const t=trip(), b=balances(t)[t.me];
-  const cards=[
-    ['行程净支出',total(t),'wallet',t.expenses.length+' 笔 · '+t.currency],
-    ['我的分摊',b.owed,'users',person(t.me).name+' · 个人明细'],
-    ['我的净垫付',b.paid,'receipt','垫付减去收到的退款'],
-    [b.net>0?'我待收回':b.net<0?'我待支付':'我已结清',Math.abs(b.net),'exchange','已扣除转账记录'],
-  ];
-  return `<section class="stats" aria-label="费用汇总">${cards.map(([title,amount,ic,note],i)=>
-    `<button class="stat" ${i===0?'data-page="expenses"':i===3?'data-page="settlements"':'data-bill="'+t.me+'"'}><span class="stat-top">${title}<span class="stat-icon">${icon(ic)}</span></span><span class="stat-value ${i===3?'green':''}">${money(amount)}</span><span class="stat-note">${esc(note)}</span></button>`).join('')}</section>`;
-}
-function shortcuts() {
-  const items=[['lodging','bed','逐晚房费'],['rides','car','往返车费'],['meal','coffee','按菜分账'],['refund','exchange','记退款'],['groups','users','常用名单']];
-  return `<nav class="ski-actions" aria-label="快捷记账">${items.map(([action,ic,label])=>
-    `<button data-action="${action}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>`;
+// The illustration stays outside the controls and works offline.
+function alpineScene() {
+  const tree = (x,y,size) => `<g transform="translate(${x} ${y}) scale(${size})"><path d="M0-68 -10-45 -6-46 -15-27 -9-29 -20-6 -3-9 -3 0 3 0 3-9 20-6 9-29 15-27 6-46 10-45Z"/></g>`;
+  return `<svg class="alps" aria-hidden="true" viewBox="0 0 600 174" preserveAspectRatio="xMidYMax slice">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c8e7ff"/><stop offset="1" stop-color="#eff9ff"/></linearGradient>
+      <linearGradient id="ice" x2=".3" y2="1"><stop stop-color="#92c8fa"/><stop offset="1" stop-color="#639be2"/></linearGradient>
+    </defs>
+    <path fill="url(#sky)" d="M0 0h600v174H0z"/>
+    <circle cx="411" cy="62" r="30" fill="#ffca69"/>
+    <path fill="white" opacity=".72" d="M29 54q11-14 28-10 19-24 41-5 15-3 22 7 13-2 23 8zM456 38q13-9 26-7 13-17 31-4 17-4 26 11z"/>
+    <path fill="#aad7fc" d="M0 109 125 52 179 94 239 70 351 105 431 72 467 92 516 57 600 96V174H0Z"/>
+    <path fill="#fff" d="m104 62 21-10 36 29-32-14-14 4 4-10zM474 82l42-25 39 18-33-6-13 5-2-5z"/>
+    <path fill="#ecf8ff" d="M0 150 96 114 189 61 206 70 287 14 353 70 373 61 485 123 565 74 600 96v78H0Z"/>
+    <path fill="url(#ice)" d="M0 150 128 99 189 61 171 91 206 70 287 14 269 53 244 60 218 94 258 77 301 87 284 61 299 52 287 14 353 70 373 61 485 123 565 74 600 96v78H0Z"/>
+    <path fill="#c0e1ff" d="m287 14 66 56-23-5 7 18-30-23-17-6 13-5zM373 61l112 62-52-15-28 5-15-29-35 5zM565 74l35 22v53l-26-34-25 4z"/>
+    <path fill="#fff" d="m134 97 55-36-6 18-14-1-12 15-1-7zM206 70l81-56-29 40-21 2-22 20 5-13zM332 85l41-24-19 21-18 9z"/>
+    <path fill="#4c85cc" d="M0 82q103 15 205 48 112 29 191-22 69-37 204 12v54H0z"/>
+    <path fill="#3472bc" d="M600 93q-69-11-141 22-79 46-189 35T0 106v68h600z"/>
+    <g fill="#3472bc">${[6,24,55,68,74,91,116,141,158,480,493,515,528,537,554,581].map((x,i)=>tree(x,x>360?112:120,.28+(i%4)/15)).join('')}</g>
+    <path fill="#e5f5ff" d="M0 113c163-19 296 83 600 6v55H0Z"/>
+    <path fill="#fff" d="M0 159c142-47 235-5 327-11s195-45 273-32v58H0Z"/>
+    <path stroke="#235895" stroke-width="2" d="M376 117Q502 80 604 15" fill="none"/>
+    <g transform="translate(493 72)"><path d="M-4-3h8M0-2V9" fill="none" stroke="#173c72" stroke-width="3"/>
+      <rect x="-17" y="8" width="34" height="31" rx="10" fill="#1851b8"/><rect x="-15" y="9" width="31" height="27" rx="9" fill="#2978ed"/>
+      <path d="M-9 12H8Q13 12 14 24H-14Q-13 12-9 12Z" fill="#e6f9ff"/><path d="M-6 12 -12 24H-9L-3 12ZM10 12 4 24H7L13 14Z" fill="#add9fc"/>
+      <path stroke="#2978ed" stroke-width="2.5" d="M0 12v12"/><path stroke="#f9fcff" stroke-width="2" d="M-14 28h28"/>
+    </g>
+    <path stroke="#235895" stroke-width="3" d="M405 143v-38M395 106h20"/>
+    <g fill="#245c9e">${tree(578,143,1)}${tree(542,147,.67)}${tree(81,150,.62)}${tree(100,142,.43)}</g>
+    <g fill="#133f79">${tree(26,158,1.23)}${tree(55,151,.77)}${tree(598,153,1.2)}${tree(564,156,.5)}</g>
+    <path fill="white" d="M0 151q71-10 132 6 290 18 468-11v28H0Z"/>
+  </svg>`;
 }
 
-function renderExpenses(full = false) {
-  const t = trip();
-  const rows = [...t.expenses].reverse().sort((a, b) => b.date.localeCompare(a.date)).filter(e => (filter === 'all' || e.category === filter) && (!query || `${e.title} ${e.note} ${person(e.payer).name} ${Object.keys(e.shares).map(id=>person(id).name).join(" ")}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
-  const shown = full ? rows : rows.slice(0, 6);
-  const filteredTotal = rows.reduce((s, e) => s + signed(e), 0);
-  return `<section class="panel ${full ? 'full-panel' : ''}"><div class="panel-header"><h2>${full ? '费用明细' : '最近支出'}<span>${t.expenses.length} 笔</span></h2>${full ? `<button class="text-button" data-action="export-csv">${icon('download')}导出明细</button>` : '<button class="text-button" data-page="expenses">查看全部</button>'}</div><div class="filters" aria-label="费用筛选">${[['all','全部'],...Object.entries(CATEGORIES).filter(([k]) => full || ['lift','stay','food'].includes(k)).map(([k,v]) => [k,v.name])].map(([id,label]) => `<button class="filter-chip ${filter === id ? 'selected' : ''}" data-filter="${id}" aria-pressed="${filter === id}">${label}</button>`).join('')}<label class="search-field">${icon('search')}<input id="expense-search" type="search" placeholder="搜索账单" value="${esc(query)}" aria-label="搜索账单"></label></div>${shown.length ? `<div class="table-wrap"><table class="expense-table"><thead><tr><th>费用</th><th>垫付人</th><th class="split-column">分摊</th><th style="text-align:right">金额</th><th><span class="hidden">操作</span></th></tr></thead><tbody>${shown.map(e => `<tr><td><div class="expense-name"><span class="category-icon" style="--category:${CATEGORIES[e.category].color}">${icon(CATEGORIES[e.category].icon)}</span><div><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${e.kind==='refund'?'退款 · ':''}${CATEGORIES[e.category].name}</small></div></div></td><td><div class="payer">${avatar(e.payer)}${esc(person(e.payer).name)}${e.payer === t.me ? ' <span style="color:#a2b0a6;font-size:10px">(我)</span>' : ''}</div></td><td class="split-column"><span class="pill">${Object.keys(e.shares).length} 人${splitNames[e.mode]}</span></td><td style="text-align:right"><span class="amount ${e.kind==='refund'?'is-refund':''}">${money(signed(e))}</span></td><td class="row-action"><button class="icon-button" data-edit-expense="${e.id}" title="编辑${esc(e.title)}" aria-label="编辑${esc(e.title)}">${icon('edit')}</button></td></tr>`).join('')}</tbody></table></div><div class="panel-foot"><span>${icon('check')}${filter !== "all" || query ? `筛选到 ${rows.length} 笔` : `全部 ${rows.length} 笔`}${rows.length > shown.length ? ` · 显示最近 ${shown.length} 笔` : ""}</span><span>合计 <strong>${money(filteredTotal)}</strong></span></div>` : `<div class="empty">${icon(query || filter !== 'all' ? 'search' : 'receipt')}<h3>${query || filter !== 'all' ? '没有找到这笔费用' : '第一笔雪山回忆，从这里开始'}</h3><p>${query || filter !== 'all' ? '换个关键词或费用分类试试。' : '雪票、住宿，或一杯山顶咖啡，都可以记下来。'}</p>${query || filter !== 'all' ? '<button class="button small" data-action="clear-filters">清除筛选</button>' : `<button class="button primary" data-action="add-expense">${icon('plus')}记第一笔</button>`}</div>`}</section>`;
+function brand() {
+  return `<span class="brand"><img src="./favicon.svg" width="34" height="34" alt="">雪伴<span>SnowShare</span></span>`;
 }
-function balancePanel() {
-  const t = trip(), all = balances(t), plan = settlementPlan(t);
-  return `<section class="panel"><div class="panel-header"><h2>大家的账</h2><button class="text-button" data-page="members">${t.members.length} 人同行</button></div><div class="member-balances">${t.members.map(m => `<button class="member-balance" data-bill="${m.id}">${avatar(m.id)}<span class="person">${esc(m.name)}${m.id === t.me ? '<small>我</small>' : ''}</span><div class="balance-value ${all[m.id].net > 0 ? 'positive' : all[m.id].net < 0 ? 'negative' : ''}">${all[m.id].net === 0 ? money(0) : `${all[m.id].net > 0 ? '+' : '−'}${money(Math.abs(all[m.id].net))}`}<span>${all[m.id].net > 0 ? '待收回' : all[m.id].net < 0 ? '待支付' : '已结清'}</span></div></button>`).join('')}</div><div class="settlement-footer"><button class="button" data-page="settlements">${icon('exchange')}查看结算方案</button><p>${plan.length ? `只需 ${plan.length} 笔转账，就能结清全部费用` : '所有人的余额都已结清'}</p></div></section>`;
+function notices() {
+  return `${storageWarning ? `<div class="storage-warning" role="alert">${esc(storageWarning)} <button class="text-button" data-action="backup">数据备份</button></div>` : ''}
+    <div id="sync-warning" class="storage-warning" hidden role="alert"><span></span> <button class="text-button" data-action="share">查看同步</button></div>`;
 }
-function categoryPanel() {
-  const t = trip(), sum = total(t);
-  const list = Object.entries(CATEGORIES).map(([id, c]) => ({ ...c, amount: t.expenses.filter(e => e.category === id).reduce((s, e) => s+signed(e),0) })).filter(c => c.amount).sort((a,b) => b.amount-a.amount);
-  const positive = list.reduce((sum,c)=>sum+Math.max(c.amount,0),0) || 1;
-  return `<section class="panel"><div class="panel-header"><h2>钱花在哪儿</h2>${icon('trend')}</div><div class="category-body"><div class="category-bar" aria-hidden="true">${list.map(c => `<span class="category-segment" style="width:${Math.max(0,c.amount)/positive*100}%;background:${c.color}"></span>`).join('')}</div>${list.length ? list.map(c => `<div class="category-line"><span class="category-dot" style="background:${c.color}"></span><span class="category-name">${c.name}</span><span class="category-money">${money(c.amount)}</span><span class="category-percent">${c.amount>0 ? Math.round(c.amount/positive*100)+'%':'退款'}</span></div>`).join('') : '<p class="section-intro">记一笔后，就能看到费用分布。</p>'}</div></section>`;
+function footer() {
+  return `<footer><button data-action="backup">${icon('download')}数据备份</button><span aria-label="应用构建版本">v${esc(BUILD_VERSION.label)}</span></footer>`;
 }
-function overview() {
-  return `${hero()}${stats()}${shortcuts()}<div class="content-grid"><div><div id="expenses-region">${renderExpenses()}</div></div><aside class="right-column">${balancePanel()}${categoryPanel()}</aside></div>`;
+function startScreen() {
+  return `<main class="welcome" id="main">
+    ${brand()}${notices()}
+    <section class="new-book">${alpineScene()}
+      <div class="welcome-body">
+        <h1>谁一起分账？</h1>
+        ${nameForm()}
+        <div id="start-error" role="alert" class="error-message"></div>
+        <button type="submit" id="create-trip" form="trip-form" class="button primary create">创建账本</button>
+      </div>
+    </section>
+    ${footer()}</main>`;
 }
-function settlements() {
-  const t = trip(), plan = settlementPlan(t);
-  return `${stats()}<div class="settlement-grid"><div><section class="panel"><div class="panel-header"><div><h2>待结算 <span>${plan.length} 笔转账</span></h2><p>合并往来款项，减少互相转账。</p></div></div>${plan.length ? plan.map((p,i) => `<div class="transfer-card"><div class="transfer-people"><span class="transfer-person">${avatar(p.from)}${esc(person(p.from).name)}</span><span class="transfer-route">支付给</span><span class="transfer-person">${avatar(p.to)}${esc(person(p.to).name)}</span><strong class="transfer-amount">${money(p.amount)}</strong></div><div class="transfer-action"><span>请在实际转账后记录</span><button class="button small" data-settle="${i}">${icon('check')}记录已转账</button></div></div>`).join('') : `<div class="empty">${icon('check')}<h3>${t.expenses.length ? '账已结清，下次雪场见！' : '还没有需要结算的费用'}</h3><p>${t.expenses.length ? '所有成员的余额均为零。' : '记下费用后，这里会自动生成转账方案。'}</p></div>`}</section><section class="panel"><div class="panel-header"><h2>已记录转账 <span>${t.transfers.length} 笔</span></h2><button class="text-button" data-action="transfer">补记转账</button></div>${t.transfers.length ? [...t.transfers].reverse().map(p => `<div class="completed-row">${icon('check')}<span>${esc(person(p.from).name)} 支付给 ${esc(person(p.to).name)}<br><small>${shortDate(p.date)} · ${money(p.amount)}</small></span><button class="text-button" data-undo-transfer="${p.id}">撤销记录</button></div>`).join('') : '<div class="balance-note">暂无转账记录。记录后会自动更新每个人的余额。</div>'}</section></div><aside>${balancePanel()}<div class="tip">${icon('shield')}<div><strong>这里只记录转账</strong><p>请先通过 Zelle、Venmo 或银行等完成付款，再记录实际金额。</p></div></div></aside></div>`;
+
+function ledgerHeader(t) {
+  return `<header class="bar">${brand()}
+    <div class="bar-actions">
+      <button class="ledger-switch" data-action="books">我的账本 ${icon('down')}</button>
+      <button class="button invite" data-action="share">${icon('invite')}${t.sync?'共享':'邀请'}</button>
+    </div></header>
+    ${notices()}
+    <section class="hero">
+      <div class="hero-main">
+        <button class="book-title" data-action="edit-trip" aria-label="编辑账本名称"><span>${esc(t.name)}</span>${icon('edit')}</button>
+        <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
+          <span class="avatar-stack">${t.members.slice(0,5).map(m=>avatar(m.id)).join('')}</span>
+          <span>${t.members.length} 人</span>${icon('chevron')}
+        </button>
+      </div>
+      ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${esc(sharing.status(t))}</span></button>`:''}
+    </section>`;
 }
-function members() {
-  const t=trip(), all=balances(t);
-  return `<p class="section-intro">${t.members.length} 位雪友 · 费用只分给实际参与的成员</p><div class="member-grid">${t.members.map(m=>{const b=all[m.id];return `<article class="member-card"><div class="member-card-top">${avatar(m.id)}<div><h3>${esc(m.name)}</h3><p>${m.id === t.me ? '这是我 · 当前身份' : '一起上山的搭子'}</p></div></div><div class="member-card-stats"><div><span>净垫付</span><strong>${money(b.paid)}</strong></div><div><span>实际应分摊</span><strong>${money(b.owed)}</strong></div></div><div class="member-card-bottom"><span>${b.net > 0 ? '待收回' : b.net < 0 ? '待支付' : '已结清'}</span><strong class="${b.net < 0 ? 'negative' : ''}">${money(Math.abs(b.net))}</strong></div><button class="text-button personal-action" data-bill="${m.id}">查看个人账单</button></article>`;}).join('')}</div>`;
+
+function expenses(t) {
+  const mine = balances(t)[t.me];
+  const dateToday = today();
+  const rows = [...t.expenses].reverse().sort((a,b)=>b.date.localeCompare(a.date));
+  let last;
+  const list = rows.map(e=>{
+    const payer = person(e.payer);
+    const who = payer.id === t.me ? '我' : esc(payer.name);
+    const n = Object.keys(e.shares).length;
+    const verb = e.kind==='refund' ? '收到了退款' : '支付';
+    const people = e.mode==='equal' ? `${n} 人平分` : `${n} 人分摊`;
+    const named = e.title!=='支出';
+    const summary = `${who}${verb}`;
+    const date = last===e.date ? '' : `<h3 class="day">${e.date===dateToday?'今天':(e.date.slice(0,4)===dateToday.slice(0,4)?shortDate(e.date):e.date.replaceAll('-','.'))}</h3>`;
+    last=e.date;
+    return `${date}<button class="expense-row" data-edit-expense="${e.id}">
+      ${avatar(payer.id)}
+      <span class="txn-title"><strong>${named?esc(e.title):summary}</strong>
+        <small>${named?summary+' · ':''}${people}</small></span>
+      <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
+    </button>`;
+  }).join('');
+  return `<section id="expenses-region" aria-label="支出明细">
+    ${rows.length ? `<div class="totals"><span>总支出 <strong>${money(total(t))}</strong></span>
+      <button data-bill="${t.me}">我的分摊 <strong>${money(mine.owed)}</strong></button></div>${list}`
+      : `<div class="empty">${icon('receipt')}<h2>还没有支出</h2><p>记下第一笔，默认大家平分。</p></div>`}
+  </section>`;
 }
-function trips() {
-  return `<div class="trip-grid">${state.trips.map(t => `<article class="trip-card"><div class="trip-card-top">${icon('mountain')}<span class="demo-tag">${t.demo ? '示例行程' : `${t.members.length} 位雪友`}</span><h3>${esc(t.name)}</h3><p>${esc(t.location)} · ${dateRange(t)}</p></div><div class="trip-card-body"><span>${t.expenses.length} 笔支出 · ${t.members.length} 人同行<strong>${money(total(t),t.currency)}</strong></span><button class="button small" data-trip="${t.id}">打开账本</button></div></article>`).join('')}<button class="add-trip-card" data-action="new-trip">${icon('plus')}<strong>下一站，去哪里滑？</strong><span>创建新的滑雪行程</span></button></div>`;
+
+function settlements(t) {
+  const net = balances(t);
+  const plan = settlementPlan(t).map((item,i)=>({...item,index:i}));
+  const involvesMe = p=>p.from===t.me || p.to===t.me;
+  plan.sort((a,b)=>Number(involvesMe(b))-Number(involvesMe(a)));
+  const name = id=>id===t.me?'我':esc(person(id).name);
+  const payments = plan.map(p=>`<div class="payment">
+    <span class="parties"><b>${name(p.from)}</b>${icon('arrow')}<b>${name(p.to)}</b></span>
+    <span class="value">${money(p.amount)}</span>
+    <button class="pill" data-settle="${p.index}">记转账</button>
+  </div>`).join('');
+  const members = t.members.map(m=>{
+    const b = net[m.id].net;
+    return `<button class="balance-row" data-bill="${m.id}">${avatar(m.id)}
+      <span class="person-name">${esc(m.name)}${t.me===m.id?'（我）':''}</span>
+      <span class="value ${b>0?'positive':b<0?'negative':''}">${b ? `${b>0?'待收':'待付'} ${money(Math.abs(b))}`:'已结清'}</span>${icon('chevron')}</button>`;
+  }).join('');
+  const records = [...t.transfers].reverse().map(p=>`<div class="payment history">
+    <div class="txn-title"><strong>${name(p.from)} → ${name(p.to)}</strong><small>${shortDate(p.date)}</small></div>
+    <span class="value">${money(p.amount)}</span><button class="text-button" data-undo-transfer="${p.id}">撤销</button></div>`).join('');
+  return `<section class="balances" aria-label="余额">
+    <div class="section-header"><h2>谁转给谁</h2>${plan.length?'<button class="text-button" data-action="copy-settlement">复制清单</button>':''}</div>
+    ${payments || `<div class="settled">${icon('check')} 已结清</div>`}
+    <div class="section-header"><h2>每人余额</h2></div>${members}
+    <div class="section-header"><h2>转账记录</h2><button class="text-button" data-action="transfer">补记转账</button></div>
+    ${records || '<p class="hint">还没有转账记录。</p>'}</section>`;
 }
+
 function render() {
   const t = trip();
-  const mobile = [['overview','grid','总览'],['expenses','receipt','明细'],['new','plus','记一笔'],['settlements','exchange','结算'],['members','users','雪友']];
-  $('#app').innerHTML=`${sidebar()}<div class="shell">
-    <header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-menu" aria-label="打开导航">${icon('menu')}</button><span>我的行程</span>${icon('chevron')}<strong>${esc(t.name)}</strong></div>
-    <div class="top-actions"><button class="save-status" data-action="${t.sync?'share':'backup'}">${icon(storageWarning?'help':'check')}<span data-sync-state>${sharing.status(t)}</span></button>
-    <button class="icon-button" data-action="help" aria-label="使用帮助">${icon('help')}</button>
-    <button class="avatar-action" data-bill="${t.me}" aria-label="我的账单">${avatar(t.me)}</button></div></header>
-    <main id="main" class="main">
-    ${storageWarning?`<div class="storage-warning" role="alert">${esc(storageWarning)} <button class="text-button" data-action="backup">数据备份</button></div>`:''}
-    <div id="sync-warning" class="storage-warning" hidden role="alert"><span></span> <button class="text-button" data-action="share">查看同步</button></div>
-    ${pageHeading()}${page==='overview'?overview():page==='expenses'?`<div id="expenses-region">${renderExpenses(true)}</div>`:page==='settlements'?settlements():page==='members'?members():trips()}
-    <footer class="app-footer"><span class="footer-brand">${icon('mountain')} SNOWSHARE</span><span aria-label="应用构建版本">v${esc(BUILD_VERSION.label)}</span>
-      <div class="footer-actions"><button data-action="backup">数据备份</button><button data-action="help">使用帮助</button></div></footer></main></div>
-    <nav class="mobile-dock" aria-label="底部导航">${mobile.map(([id,ic,text])=>`<button ${id==='new'?'data-action="add-expense"':'data-page="'+id+'"'} class="${page===id?'active':''}">${icon(ic)}${text}</button>`).join('')}</nav>`;
+  if (!t) {
+    $('#app').innerHTML=startScreen();
+    setupNames();
+    return;
+  }
+  const costs = page==='overview';
+  $('#app').innerHTML=`<main id="main" class="ledger">
+    ${ledgerHeader(t)}
+    <div class="sheet">
+      <nav class="tabs" aria-label="账本">
+        <button aria-pressed="${costs}" data-page="overview">支出</button>
+        <button aria-pressed="${!costs}" data-page="settlements">余额</button>
+        <button class="button primary add" data-action="add-expense">${icon('plus')}记一笔</button>
+      </nav>
+      ${costs ? expenses(t) : settlements(t)}
+    </div>
+    ${footer()}
+  </main>`;
   sharing.paintStatus();
 }
-
-function setPage(next, keepFilters = false) { page = next; if(!keepFilters){filter='all'; query='';} render(); window.scrollTo({top:0,behavior:'instant'}); }
-function refreshExpenses() { if ($('#expenses-region')) $('#expenses-region').innerHTML=renderExpenses(page==='expenses'); }
+function setPage(next) {
+  page=next;
+  render();
+  window.scrollTo({top:0,behavior:'instant'});
+}
 
 function openModal(title, subtitle, body, footer = '') {
   const modal = $('#modal');
@@ -193,12 +245,12 @@ function openModal(title, subtitle, body, footer = '') {
   modal.scrollTop=0;
 }
 function closeModal() { $('#modal').close(); expenseDraft=null; }
-function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
+function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else if ($('#start-error')) { const el=$('#start-error');el.textContent=error.message || error;el.classList.add('visible'); } else notify(error.message || error); }
 
-function expenseModal(id, options={}) {
+function expenseModal(id) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
   expenseDraft=openEntry({
-    t, existing, ...options, openModal, icon, esc, avatar, money, today,
+    t, existing, openModal, esc, avatar, money, today,
     onSave(expense) {
       updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
@@ -211,33 +263,140 @@ function expenseModal(id, options={}) {
   });
 }
 
-function tripModal(edit = false) {
-  const t = edit ? trip() : null;
-  openModal(edit ? '编辑行程' : '开启新的雪山旅程', edit ? '行程信息会同步显示在这本账里。' : '先约好搭子，再一起把账记明白。', `<form id="trip-form" data-edit="${edit}"><div class="field"><label for="trip-name">行程名称</label><input id="trip-name" name="name" required maxlength="80" value="${esc(t?.name || '')}" placeholder="例如：周末太浩湖滑雪"></div><div class="field"><label for="trip-location">雪场 / 目的地</label><input id="trip-location" name="location" required maxlength="80" value="${esc(t?.location || '')}" placeholder="例如：Palisades Tahoe"></div><div class="field-row"><div class="field"><label for="trip-start">出发日期</label><input id="trip-start" name="start" type="date" required value="${t?.start || today()}"></div><div class="field"><label for="trip-end">返程日期</label><input id="trip-end" name="end" type="date" required value="${t?.end || today()}"></div></div><div class="field"><label for="trip-currency">记账币种</label><select id="trip-currency" name="currency" ${t?.expenses.length || t?.transfers.length || t?.sync ? 'disabled' : ''}>${Object.entries(CURRENCIES).map(([id,name])=>`<option value="${id}" ${(t?.currency || 'USD')===id?'selected':''}>${name}</option>`).join('')}</select><small>${t?.expenses.length || t?.transfers.length ? '已有费用的行程保留原币种，避免账目含义改变。' : '一本账使用一种币种，境外消费请先按约定汇率折算。'}</small></div>${edit ? '' : '<div class="field"><label for="trip-members">同行成员</label><textarea id="trip-members" name="members" required rows="4" maxlength="1300" placeholder="每行一个名字，也可以用逗号分隔\n第一位是你自己"></textarea><small>至少 2 人，最多 50 人。第一位默认是“我”，之后可在成员管理中切换。</small></div>'}</form>`, `${edit && !t.sync && state.trips.length > 1 ? '<button class="delete-button" data-action="delete-trip">删除行程</button>' : ''}<button class="button" data-action="close-modal">取消</button><button class="button primary" type="submit" form="trip-form">${edit ? '保存行程' : '创建行程'}</button>`);
-  setTimeout(()=>$('#trip-name')?.focus(),50);
+function nameForm() {
+  return `<form id="trip-form" autocomplete="off">
+    <label class="hint" for="trip-members">第一个名字是你，回车或逗号分隔。</label>
+    <div class="names-box">
+      <div id="tokens"></div>
+      <div class="name-line">
+        <input id="trip-members" aria-label="同行人的名字" maxlength="1300" enterkeyhint="next" placeholder="输入名字，例如小林、阿泽">
+        <button class="icon-button" type="button" id="add-name" aria-label="添加名字">${icon('plus')}</button>
+      </div>
+    </div>
+  </form>`;
 }
-function saveTrip(form) {
-  const data=new FormData(form), edit=form.dataset.edit==='true';
-  const fields={name:String(data.get('name')).trim(),location:String(data.get('location')).trim(),start:String(data.get('start')),end:String(data.get('end')),currency:data.get('currency') || trip().currency};
-  if(!fields.name || !fields.location) throw new Error('请填写行程名称和目的地。');
-  if(!validDate(fields.start) || !validDate(fields.end) || fields.end < fields.start) throw new Error('返程日期不能早于出发日期。');
-  if(edit) updateTrip(t=>Object.assign(t,fields));
-  else if(state.trips.length>=100) throw new Error('最多保存 100 个行程，请先整理账本。');
-  else {
-    const names=String(data.get('members')).split(/[\n,，、;；]+/).map(n=>n.trim()).filter(Boolean);
-    if(names.length<2 || names.length>50) throw new Error('请填写 2 至 50 位同行成员。');
-    if(names.some(n=>n.length>24)) throw new Error('成员名字最多 24 个字符。');
-    if(new Set(names).size!==names.length) throw new Error('成员名字不能重复，可以加一个昵称区分。');
-    const members=names.map(name=>({id:uid(),name})), id=uid();
-    commit(s=>{s.trips.push({id,...fields,members,me:members[0].id,expenses:[],transfers:[],demo:false});s.active=id;});
-    page='overview';filter='all';query='';render();
+
+const splitNamesInput = text => text.split(/[\n\r,，、;；\t]+/).map(n=>n.trim()).filter(Boolean);
+function setupNames() {
+  const input = $('#trip-members'), tokens=$('#tokens'), add=$('#add-name');
+  const names=[];
+  function draw() {
+    tokens.innerHTML=names.map((name,i)=>`<button type="button" class="token" data-at="${i}" aria-label="移除${esc(name)}">${esc(name)}${i===0?'（我）':''}${icon('close')}</button>`).join('');
+    input.placeholder=names.length?'继续添加':'输入名字，例如小林、阿泽';
+    add.disabled=!input.value.trim();
   }
-  closeModal();notify(edit?'行程信息已更新':'新行程已就绪，去记第一笔吧');
+  function addNames() {
+    const more = splitNamesInput(input.value);
+    if (!more.length) return;
+    const issue = namesError([...names, ...more], 1);
+    if (issue) {formError(issue);return;}
+    names.push(...more);
+    input.value='';
+    draw();
+    input.focus();
+  }
+  tokens.onclick=event=>{
+    const token=event.target.closest('[data-at]');
+    if(!token) return;
+    names.splice(Number(token.dataset.at),1);
+    draw();
+    input.focus();
+  };
+  add.onclick=addNames;
+  input.onkeydown=event=>{
+    if (event.isComposing || event.keyCode===229) return;
+    if(event.key==='Enter') {event.preventDefault();addNames();}
+    if(event.key==='Backspace' && !input.value && names.length && !event.repeat) {
+      event.preventDefault();input.value=names.pop();draw();
+    }
+  };
+  input.oninput=event=>{
+    const err=$('#modal[open] #form-error') || $('#start-error');
+    err?.classList.remove('visible');
+    add.disabled=!input.value.trim();
+    if (!event.isComposing && /[,，、;；]$/.test(input.value)) addNames();
+  };
+  input.onpaste=event=>{
+    const text=event.clipboardData?.getData('text');
+    if (!text || !/[\n\r\t]/.test(text)) return;
+    event.preventDefault();
+    input.setRangeText(text.replace(/[\n\r\t]+/g,'，'),input.selectionStart,input.selectionEnd,'end');
+    addNames();
+  };
+  $('#trip-form').onsubmit=event=>{
+    event.preventDefault();
+    try {createBook([...names,...splitNamesInput(input.value)]);}
+    catch(error){formError(error);}
+  };
+  draw();
+}
+
+function namesError(names, min) {
+  if (names.length < min) return '至少需要两个人，一起分账。';
+  if (names.length > 50) return '一个账本最多 50 人。';
+  for (const [index,name] of names.entries()) {
+    if (name.length>24) return '每个名字最多 24 个字符。';
+    if (names.indexOf(name)!==index) return `有两位「${name}」，换个昵称区分一下。`;
+  }
+}
+function createBook(names) {
+  const issue=namesError(names,2);
+  if (issue) throw new Error(issue);
+  if (state.trips.length>=100) throw new Error('最多保存 100 个账本，请先整理。');
+  const members=names.map(name=>({id:uid(),name})), id=uid();
+  const day=today();
+  let name='滑雪小队', count=1;
+  while(state.trips.some(t=>t.name===name)) name=`滑雪小队 ${++count}`;
+  commit(s=>{
+    s.trips.push({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
+    s.active=id;
+  });
+  if ($('#modal').open) closeModal();
+  setPage('overview');
+}
+
+function books() {
+  openModal('我的账本','',`<div class="book-list">${state.trips.map(t=>`<button data-trip="${t.id}" ${t.id===trip().id?'aria-current="true"':''}>
+    <span><strong>${esc(t.name)}</strong><small>${t.members.length} 人 · ${t.expenses.length} 笔 · ${money(total(t),t.currency)}</small></span>
+    ${icon(t.id===trip().id?'check':'chevron')}</button>`).join('')}</div>`,
+    `<button class="button primary" data-action="new-trip">${icon('plus')}新建账本</button>`);
+}
+function tripModal(edit=false) {
+  if (!edit) {
+    openModal('谁一起分账？','',nameForm(),
+      '<button type="submit" id="create-trip" form="trip-form" class="button primary">创建账本</button>');
+    setupNames();
+    $('#trip-members').focus();
+    return;
+  }
+  const t=trip();
+  openModal('账本名称','',`<form id="rename-trip-form"><input aria-label="账本名称" id="trip-name" maxlength="80" required value="${esc(t.name)}"></form>`,
+    `${!t.sync && state.trips.length>1?'<button class="delete-button" data-action="delete-trip">删除账本</button>':''}
+     <button class="button primary" type="submit" form="rename-trip-form">保存</button>`);
+  $('#trip-name').select();
 }
 function manageMembers() {
   const t=trip();
-  openModal('管理滑雪搭子', '新成员不会自动加入之前的费用分摊。', `<div>${t.members.map(m=>{const used=t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id)) || t.transfers.some(p=>p.from===m.id || p.to===m.id) || t.groups?.some(g=>g.people.includes(m.id));return `<div class="manage-member">${avatar(m.id)}<span class="person-name">${esc(m.name)} ${m.id===t.me?'<small>我</small>':''}</span><button class="icon-button" data-rename-member="${m.id}" aria-label="修改${esc(m.name)}的名字">${icon('edit')}</button><button class="icon-button" data-remove-member="${m.id}" ${used || m.id===t.me?'disabled':''} title="${used?'已参与账目的成员无法移除':m.id===t.me?'请先切换我的身份':'移除成员'}" aria-label="移除${esc(m.name)}">${icon('trash')}</button></div>`;}).join('')}</div><form id="add-member-form" class="manage-add"><div class="field"><label for="member-name">新成员</label><input id="member-name" name="name" maxlength="24" required placeholder="输入雪友的名字"></div><button class="button" type="submit">${icon('plus')}添加</button></form><div class="field" style="margin-top:24px"><label for="my-identity">我的身份</label><select id="my-identity">${t.members.map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}</select><small>切换后，“我已垫付”和“我待收回 / 支付”会按此成员显示。已参与账目的成员保留在账本中。</small></div>`, '<button class="button primary" data-action="close-modal">完成</button>');
+  const rows=t.members.map(m=>{
+    const used=t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
+      || t.transfers.some(p=>p.from===m.id || p.to===m.id)
+      || t.groups?.some(g=>g.people.includes(m.id));
+    return `<div class="member-row">${avatar(m.id)}
+      <span class="person-name">${esc(m.name)}${m.id===t.me?'（我）':''}</span>
+      <button class="icon-button" data-rename-member="${m.id}" aria-label="修改${esc(m.name)}的名字">${icon('edit')}</button>
+      ${!used&&m.id!==t.me?`<button class="icon-button" data-remove-member="${m.id}" aria-label="移除${esc(m.name)}">${icon('close')}</button>`:''}
+    </div>`;
+  }).join('');
+  openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
+    ${t.members.map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
+    </select></div>
+    ${rows}
+    <form id="add-member-form" class="add-member">
+      <input id="member-name" name="name" aria-label="新成员名字" maxlength="24" placeholder="新成员名字" required>
+      <button class="button" type="submit">添加</button></form>`,
+    '<button class="button primary" data-action="close-modal">完成</button>');
 }
+
 function renameMember(id) {
   openModal('修改成员名字','之前的费用与转账记录会保留。',`<form id="rename-member-form" data-id="${id}"><div class="field"><label for="rename-name">成员名字</label><input id="rename-name" name="name" maxlength="24" required value="${esc(person(id).name)}"></div></form>`,'<button class="button" data-action="manage-members">返回</button><button class="button primary" type="submit" form="rename-member-form">保存名字</button>');
 }
@@ -252,18 +411,17 @@ function confirmSettlement(index) {
   const parties = p ? `<strong>${esc(person(p.from).name)}</strong> 支付给 <strong>${esc(person(p.to).name)}</strong>，待付 ${money(p.amount)}。可分次记录。`
     : `<div class="field-row"><div class="field"><label for="paid-by">付款人</label><select id="paid-by">${options(t.me)}</select></div>
       <div class="field"><label for="paid-to">收款人</label><select id="paid-to">${options(t.members.find(m=>m.id!==t.me)?.id)}</select></div></div>`;
-  confirmModal(p?'记录已转账':'补记转账或预付',parties,()=>{
+  confirmModal(p?'确认已转账':'补记转账',parties,()=>{
     const amount=toCents($('#transfer-amount').value, 1_000_000_000_000);
     const from=p?.from || $('#paid-by').value, to=p?.to || $('#paid-to').value;
-    const date=$('#transfer-date').value;
+    const date=today();
     if(!validDate(date)) throw new Error('请填写转账日期。');
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
     updateTrip(current=>current.transfers.push({from,to,amount,id:uid(),date}));
     notify('转账已记录，余额已更新');
   },`<div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
-    <div class="field"><label for="transfer-date">转账日期</label><input id="transfer-date" type="date" value="${today()}">
-    <small>仅记录已经发生的付款，不会从任何账户扣款。</small></div>`);
+    <small>只记录已完成的转账，不会扣款。</small>`);
 }
 
 function download(name, content, mime) {
@@ -274,65 +432,35 @@ function exportJSON() { download(`雪伴账本-${today()}.json`,exportBackup(sta
 function exportCSV() {
   const t=trip();
   const cell=value=>{let s=String(value);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
-  const lines=[['记录类型','日期','费用名称 / 收款人','分类','垫付人 / 付款人',`金额 (${t.currency})`,'分摊方式','分摊明细','备注']];
-  for(const e of [...t.expenses].sort((a,b)=>a.date.localeCompare(b.date))) lines.push([e.kind==='refund'?'退款':'费用',e.date,e.title,CATEGORIES[e.category].name,person(e.payer).name,(signed(e)/100).toFixed(2),splitNames[e.mode],Object.entries(e.shares).map(([id,n])=>`${person(id).name}: ${(signed(e,n)/100).toFixed(2)}`).join('；'),e.note]);
-  for(const p of t.transfers) lines.push(['结算转账',p.date,person(p.to).name,'',person(p.from).name,(p.amount/100).toFixed(2),'','','不计入行程总支出']);
+  const lines=[['记录类型','日期','费用名称 / 收款人','垫付人 / 付款人',`金额 (${t.currency})`,'分摊方式','分摊明细','备注']];
+  for(const e of [...t.expenses].sort((a,b)=>a.date.localeCompare(b.date))) lines.push([e.kind==='refund'?'退款':'费用',e.date,e.title,person(e.payer).name,(signed(e)/100).toFixed(2),splitNames[e.mode],Object.entries(e.shares).map(([id,n])=>`${person(id).name}: ${(signed(e,n)/100).toFixed(2)}`).join('；'),e.note]);
+  for(const p of t.transfers) lines.push(['结算转账',p.date,person(p.to).name,person(p.from).name,(p.amount/100).toFixed(2),'','','不计入账本总支出']);
   download(`${t.name.replace(/[\\/:*?"<>|]/g,'-')}-费用明细.csv`,'\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');notify('费用与转账明细已导出');
 }
 function backupModal() {
-  openModal('数据备份','备份不包含邀请链接或管理权限。',`<div class="backup-options">${corruptRaw?`<button class="backup-option" data-action="export-raw">${icon('download')}<span><strong>下载原始账本</strong><small>保留无法读取的数据，便于之后恢复。</small></span></button>`:''}<button class="backup-option" data-action="export-json">${icon('download')}<span><strong>导出完整备份 · JSON</strong><small>包含所有行程、成员、费用和转账，可在其他设备导入。</small></span></button><button class="backup-option" data-action="export-csv">${icon('file')}<span><strong>导出当前行程 · CSV</strong><small>在 Excel 中查看账单明细，也方便发给搭子对账。</small></span></button><button class="backup-option" data-action="import-json">${icon('upload')}<span><strong>导入账本备份</strong><small>${corruptRaw?'导入有效备份以恢复使用，请先下载上方原始账本。':'导入的行程会作为独立副本，不恢复共享权限。'}</small></span></button></div><p class="section-intro" style="font-size:12px;margin:19px 0 0">清除浏览器数据会删除本地账本。建议定期导出；导入支持 24 MB 以内的 JSON 备份。</p>`, '<button class="button" data-action="close-modal">完成</button>');
+  const hasData=!!trip();
+  openModal('数据备份','',`<div class="backup-options">
+    ${corruptRaw!==null?`<button class="backup-option" data-action="export-raw">${icon('download')}下载原始账本</button>`:''}
+    ${hasData?`<button class="backup-option" data-action="export-json">${icon('download')}备份所有账本 · JSON</button>
+      <button class="backup-option" data-action="export-csv">${icon('file')}导出当前明细 · CSV</button>`:''}
+    <button class="backup-option" data-action="import-json">${icon('upload')}导入账本 · JSON</button>
+  </div>
+  <p class="hint">${corruptRaw!==null?'请先下载原始账本。导入备份会替换损坏的数据。':'导入会生成本机副本。备份不包含邀请链接或管理权限。'}</p>`);
 }
+
 async function importJSON(file) {
   const parsed = await readBackup(file);
-  const recovery = !!corruptRaw;
+  const recovery = corruptRaw !== null;
   const { next, pristine, keepCount } = planImport(state, parsed, recovery);
   const detail = recovery ? '会替换原始损坏数据，请确认已下载原始备份。'
-    : pristine ? '将移除未改动的示例，打开备份时选中的行程。' : '现有 ' + keepCount + ' 个行程会保留，新行程另存为副本。';
+    : (pristine || !keepCount) ? '将打开备份时选中的账本。' : '现有 ' + keepCount + ' 个账本会保留，新账本另存为副本。';
   const summary = parsed.trips.reduce((sum, t) => sum + t.expenses.length, 0);
   confirmModal(recovery ? '从备份恢复账本' : '导入账本副本',
-    '将导入 <strong>' + parsed.trips.length + '</strong> 个行程、<strong>' + summary + '</strong> 笔费用。' + detail, () => {
+    '将导入 <strong>' + parsed.trips.length + '</strong> 个账本、<strong>' + summary + '</strong> 笔费用。' + detail, () => {
       commit(s => Object.assign(s, next), { recovery });
       setPage('overview');
       notify('已导入备份');
     });
-}
-function showGroups() {
-  const t=trip(), groups=t.groups || [];
-  openModal('常用名单','按房间、去程车或返程车保存。更改名单不影响已记费用。',
-    `<div class="saved-groups">${groups.map(g=>`<div class="saved-group"><div><strong>${esc(g.name)}</strong><p>${g.people.map(id=>esc(person(id).name)).join('、')}</p></div><button class="text-button" data-group-edit="${g.id}">编辑</button></div>`).join('')}</div>
-    <form id="group-form"><div class="field"><label for="group-name">名单名称</label><input maxlength="32" required placeholder="例如：去程 1 号车" id="group-name"></div>
-    <div class="participants">${t.members.map(m=>`<label class="group-check"><input type="checkbox" name="people" value="${m.id}">${avatar(m.id)}${esc(m.name)}</label>`).join('')}</div></form>`,
-    '<button id="remove-group" hidden class="delete-button">删除名单</button><button class="button" data-action="close-modal">完成</button><button class="button primary" form="group-form" type="submit">保存名单</button>');
-  let editing;
-  document.querySelectorAll('[data-group-edit]').forEach(b=>b.onclick=()=>{
-    editing=groups.find(g=>g.id===b.dataset.groupEdit);
-    $('#group-name').value=editing.name;
-    $('#remove-group').hidden=false;
-    $('#group-form').querySelectorAll('input[type=checkbox]').forEach(el=>el.checked=editing.people.includes(el.value));
-    $('#group-name').focus();
-  });
-  $('#remove-group').onclick=()=>{
-    try {
-      updateTrip(t=>t.groups=t.groups.filter(g=>g.id!==editing.id));
-      showGroups();
-    } catch(e) { formError(e); }
-  };
-  $('#group-form').onsubmit=event=>{
-    event.preventDefault();
-    const name=$('#group-name').value.trim(), people=new FormData(event.target).getAll('people');
-    if (!name || !people.length) return formError('请填写名称和至少一位成员。');
-    if (groups.some(g=>g.id!==editing?.id && g.name===name)) return formError('已有同名名单。');
-    try {
-      updateTrip(t=>{
-        const group={name,people,id:editing?.id || uid()};
-        if(!t.groups)t.groups=[];
-        if(editing)t.groups[t.groups.findIndex(g=>g.id===editing.id)]=group;
-        else t.groups.push(group);
-      });
-      showGroups();
-      $('#group-name').placeholder='已保存，还可以继续添加';
-    } catch(e) { formError(e); }
-  };
 }
 
 function personalBill(id) {
@@ -375,95 +503,80 @@ function personalBill(id) {
   };
 }
 
-function helpModal() {
-  openModal('雪伴使用指南','',`<div class="help-content">
-    <h3>1. 邀请朋友一起记</h3><p>创建行程并填写同行昵称，第一位是你。点「邀请雪友」开启共享，再将链接发到群里。其他人打开链接，选好自己的昵称即可。每个浏览器的身份独立。持链接者可编辑账本，请勿公开转发。</p>
-    <h3>2. 每一晚、每一程单独算</h3><p>点「逐晚房费」或「往返车费」，为每行输入金额、点选参与人。可以用「常用名单」保存不同车次和房间。若整单按人晚比例分，选「按份数」。</p>
-    <h3>3. 先对账，再转账</h3><p>点雪友姓名查看个人明细。分摊按整数分计算，余数较大者先分到尾分。自行完成转账后记录实付金额，支持部分转账、补记和撤销。商家退钱请选「记退款」，选择收到款项的人和享受退款的人。</p>
-    <h3>4. 雪场信号不好时</h3><p>先在有网时打开行程。断网后可以本机记账，恢复网络后在打开的页面中自动同步。遇到冲突可保留两份核对。结算前请各自确认已同步。</p>
-    <h3>5. 备份和隐私</h3><p>本机行程不会自动上传。关闭共享后，大家已保存的本机副本仍会保留。JSON 可备份账目，不能恢复邀请或管理权限。清除浏览器数据前请备份。一本账只用一种币种。</p>
-    </div>`,'<button class="button primary" data-action="close-modal">知道了</button>');
-}
 
 async function copySettlement() {
   const t=trip(), plan=settlementPlan(t);
   const lines=[`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${person(p.from).name} 支付给 ${person(p.to).name} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
   const text=lines.join('\n');
-  try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给雪友');}
+  try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
   catch{openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
 }
 
 const actions={
-  home:()=>setPage('overview'),
+  books,
   'new-trip':()=>tripModal(),
-  share:()=>sharing.manage(),
-  groups:showGroups,
   'edit-trip':()=>tripModal(true),
-  'add-expense':()=>{if(trip().members.length<1)manageMembers();else expenseModal();},
+  'add-expense':()=>expenseModal(),
   'manage-members':manageMembers,
+  share:()=>sharing.manage(),
   transfer:()=>confirmSettlement(),
-  lodging:()=>expenseModal(null,{category:'stay',itemize:true}),
-  rides:()=>expenseModal(null,{category:'travel',itemize:true}),
-  meal:()=>expenseModal(null,{category:'food',itemize:true}),
-  refund:()=>expenseModal(null,{refund:true}),
   'close-modal':closeModal,
-  'open-menu':()=>{$('.sidebar').classList.add('open');$('.mobile-overlay').classList.add('open');},
-  'close-menu':()=>{$('.sidebar').classList.remove('open');$('.mobile-overlay').classList.remove('open');},
-  'clear-filters':()=>{filter='all';query='';refreshExpenses();},
-  'delete-trip':()=>{const t=trip();confirmModal('删除这次行程',`将删除“${esc(t.name)}”的所有成员、费用和转账记录。建议先导出备份，此操作无法撤销。`,()=>{commit(s=>{s.trips=s.trips.filter(x=>x.id!==t.id);s.active=s.trips[0].id;});notify('行程已删除');});},
+  'delete-trip':()=>{
+    const t=trip();
+    if(t.sync || state.trips.length < 2) return;
+    confirmModal('删除账本',`将永久删除「${esc(t.name)}」及其账目。`,()=>{
+      commit(s=>{s.trips=s.trips.filter(x=>x.id!==t.id);s.active=s.trips[0].id;});
+      setPage('overview');
+      notify('账本已删除');
+    });
+  },
   'export-json':exportJSON,
   'export-csv':exportCSV,
   'export-raw':()=>download(`雪伴原始账本-${today()}.json`,corruptRaw || rawSnapshot || '{}','application/json'),
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
   'copy-settlement':copySettlement,
   backup:backupModal,
-  help:helpModal,
 };
+
 document.addEventListener('click',event=>{
-  const el=event.target.closest('[data-action],[data-bill],[data-page],[data-trip],[data-filter],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
+  const el=event.target.closest('[data-action],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
   if(!el || el.disabled) return;
   event.preventDefault();
   try {
     if(el.dataset.action) actions[el.dataset.action]?.();
     else if(el.dataset.bill) personalBill(el.dataset.bill);
-    else if(el.dataset.page) setPage(el.dataset.page, !!el.closest('#expenses-region'));
-    else if(el.dataset.trip){const id=el.dataset.trip;commit(s=>s.active=id);setPage('overview');}
-    else if(el.dataset.filter){filter=el.dataset.filter;refreshExpenses();}
+    else if(el.dataset.page) setPage(el.dataset.page);
+    else if(el.dataset.trip){const id=el.dataset.trip;commit(s=>s.active=id);closeModal();setPage('overview');}
+
     else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
     else if(el.dataset.undoTransfer){const id=el.dataset.undoTransfer;confirmModal('撤销转账记录','只撤销账本中的这条记录，并重新计算余额；不会撤回已实际支付的钱。',()=>{updateTrip(t=>t.transfers=t.transfers.filter(p=>p.id!==id));notify('转账记录已撤销');});}
     else if(el.dataset.deleteExpense){const id=el.dataset.deleteExpense;confirmModal('删除这笔费用','删除后会重新计算分摊和结算方案。已有转账记录会保留。',()=>{updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));notify('费用已删除');});}
-    else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此行程移除 ${esc(person(id).name)} 吗？`,()=>{updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
+    else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此账本移除 ${esc(person(id).name)} 吗？`,()=>{updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
     else if(el.dataset.renameMember) renameMember(el.dataset.renameMember);
   } catch(error){if($('#modal').open)formError(error);else notify(error.message);}
 });
-document.addEventListener('input',event=>{
-  const el=event.target;
-  if(el.id==='expense-search') {
-    query=el.value;
-    const next=document.createElement('template');
-    next.innerHTML=renderExpenses(page==='expenses');
-    const filters=$('#expenses-region .filters');
-    while(filters.nextSibling) filters.nextSibling.remove();
-    const updated=next.content.querySelector('.filters');
-    while(updated.nextSibling) filters.parentElement.append(updated.nextSibling);
-  }
-});
+
 document.addEventListener('change',event=>{
   const el=event.target;
-  if(el.id==='my-identity'){try{updateTrip(t=>t.me=el.value);notify('我的身份已切换');}catch(error){formError(error);}}
+  if(el.id==='my-identity'){try{updateTrip(t=>t.me=el.value);manageMembers();notify('我的身份已切换');}catch(error){formError(error);}}
 });
 document.addEventListener('submit',event=>{
   event.preventDefault(); const form=event.target;
   try {
     if(form.id==='expense-form') expenseDraft.save();
-    else if(form.id==='trip-form') saveTrip(form);
+    else if(form.id==='rename-trip-form'){
+      const name=$('#trip-name').value.trim();
+      if(!name) throw new Error('请输入账本名称。');
+      updateTrip(t=>t.name=name);
+      closeModal();
+    }
     else if(form.id==='add-member-form'){
       const name=String(new FormData(form).get('name')).trim();
       if(!name)throw new Error('请输入成员名字。');
-      if(trip().members.some(m=>m.name===name))throw new Error('这个名字已在行程中，请换一个昵称。');
-      if(trip().members.length>=50)throw new Error('一个行程最多添加 50 位成员。');
-      updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();notify('新雪友已加入');
+      if(trip().members.some(m=>m.name===name))throw new Error('这个名字已在账本中，请换一个昵称。');
+      if(trip().members.length>=50)throw new Error('一个账本最多添加 50 位成员。');
+      updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();notify('已添加成员');
     } else if(form.id==='rename-member-form'){
       const name=String(new FormData(form).get('name')).trim(), id=form.dataset.id;
       if(!name)throw new Error('请输入成员名字。');
@@ -485,7 +598,7 @@ function refreshFromStorage() {
       render();
       return;
     }
-    state=validateState(JSON.parse(raw));
+    state=readLocal(raw);
     rawSnapshot=raw;
     corruptRaw=null;
     storageWarning='';
@@ -499,7 +612,6 @@ function refreshFromStorage() {
 window.addEventListener('storage',event=>{
   if(event.key===STORAGE_KEY || event.key===null) refreshFromStorage();
 });
-document.addEventListener('keydown',event=>{if(event.key==='Escape' && !$('#modal').open) actions['close-menu']();});
 const sharing=setupSharing({
   current:trip,all:()=>state.trips,commit,openModal,closeModal,esc,notify,formError,
   refresh:()=>setPage('overview'),newTrip:()=>tripModal(),

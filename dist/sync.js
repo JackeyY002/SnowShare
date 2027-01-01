@@ -17,7 +17,7 @@ async function call(room, keys, method='GET', input, since=0) {
   };
   if(input) {
     options.body=JSON.stringify(input);
-    if (new Blob([options.body]).size > 524288) throw new Error('这个行程超过 512 KB，同步前请精简备注或拆分行程。');
+    if (new Blob([options.body]).size > 524288) throw new Error('这个账本超过 512 KB，同步前请精简备注或拆分账本。');
   }
   let response, payload;
   try {
@@ -62,6 +62,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     return pending(t) ? '已存本机 · 待同步':'共享中 · 已同步';
   }
   function paintStatus() {
+    if (!current()) return;
     document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=status(current()));
     const notice=document.querySelector('#sync-warning');
     if(notice) {
@@ -147,7 +148,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
       const {entry,mergedTrip}=err.repeat;
       const name=id=>esc(t.members.find(m=>m.id===id)?.name);
       openModal('是否重复记了转账？','',
-        `<p>另一位雪友也登记了 ${entry.date} 的同额转账。</p><p>${name(entry.from)} 支付给 ${name(entry.to)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
+        `<p>另一位朋友也登记了 ${entry.date} 的同额转账。</p><p>${name(entry.from)} 支付给 ${name(entry.to)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
         '<button class="button" id="both">确有两笔</button><button class="button primary" id="one">同一笔，只算一次</button>');
       for(const id of ['one','both']) act('#'+id,()=>{
         if (byId(t.id)!==t) throw new Error('账本已变化，请关闭后重试。');
@@ -159,18 +160,18 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
       return;
     }
     openModal('两份修改需要核对','',`<p class="section-intro">${esc(err.message)}</p>
-      <p>可以将本机内容另存为独立行程，再加载大家的最新版本。两份都能打开检查。</p>`,
+      <p>可以将本机内容另存为独立账本，再加载大家的最新版本。两份都能打开检查。</p>`,
       '<button class="button" data-action="close-modal">稍后</button><button class="button primary" id="resolve">保留两份并同步</button>');
     act('#resolve',()=>{
       const remote=linked(t,t.sync.room,err.conflict);
       const { sync: ignored, ...copy }=t;
       commit(s=>{
-        if(s.trips.length>=100) throw new Error('请先导出备份并整理行程。');
+        if(s.trips.length>=100) throw new Error('请先导出备份并整理账本。');
         s.trips.push({...copy,id:uid(),name:t.name.slice(0,70)+'（本机修改）'});
         s.trips[s.trips.findIndex(x=>x.id===t.id)]=remote;
       },{fromSync:true});
       problems.delete(t.id);
-      closeModal();paintStatus();notify('本机版本已另存，可在「我的行程」核对');
+      closeModal();paintStatus();notify('本机版本已另存，可在「我的账本」核对');
     });
   }
 
@@ -179,15 +180,15 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     if (err?.conflict) return showIssue(t,err);
     if (!t.sync) {
       if(t.demo) {
-        openModal('邀请雪友一起记账','', '<p>示例行程仅供体验。先创建自己的行程，填好大家的昵称，就能邀请朋友认领身份并一起记账。</p>',
-          '<button class="button" data-action="close-modal">取消</button><button class="button primary" id="invite-create">新建行程</button>');
+        openModal('邀请朋友一起记账','', '<p>先创建自己的账本，填好大家的昵称，就能邀请朋友认领身份并一起记账。</p>',
+          '<button class="button" data-action="close-modal">取消</button><button class="button primary" id="invite-create">新建账本</button>');
         act('#invite-create',newTrip);
         return;
       }
-      openModal('邀请雪友','',`<p>开启后仅将「${esc(t.name)}」的成员、费用、转账及分组存入共享账本。其他行程仍只在本机。</p>
-        <p>朋友需要能打开当前站点。拿到邀请链接的人可以查看、编辑和转发。请只发给同行朋友。你可以更换链接或停止共享。</p>
-        <p class="entry-hint">管理权限保存在这台设备的当前浏览器。清除网站数据会丢失管理权限，JSON 备份只包含账目。</p>`,
-        '<button class="button" data-action="close-modal">取消</button><button id="start-share" class="button primary">开启共享并生成链接</button>');
+      openModal('邀请朋友','',`<p>只共享「${esc(t.name)}」。能打开站点并持有邀请链接的人可以查看和修改这本账。</p>
+        <p>链接可转发。你可以随时换链接或停止共享。</p>
+        <p class="entry-hint">管理权仅在当前浏览器，清除网站数据后无法从备份恢复。</p>`,
+        '<button class="button" data-action="close-modal">取消</button><button id="start-share" class="button primary">生成邀请链接</button>');
       const room=uid(), keys={owner:secret(),invite:secret()};
       act('#start-share',async()=>{
         saveKeys(room,keys);
@@ -196,7 +197,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         const saved=await call(room,keys,'POST',{trip:data,invite:keys.invite});
         const remote=saved.retry?await call(room,keys):{...saved,trip:data};
         const latest=byId(t.id);
-        if(!latest || latest.sync) throw new Error('行程发生变化，请重新核对。');
+        if(!latest || latest.sync) throw new Error('账本发生变化，请重新核对。');
         replace(latest,{...latest,sync:linked(t,room,remote).sync});
         if(dialog.open && trigger.isConnected) manage();
         queue();
@@ -208,11 +209,11 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     const link=location.origin+location.pathname+'#join='+room+'.'+keys.invite;
     const owner=!!keys.owner;
     const existing=!!keys.invite && !err;
-    openModal('共享行程',esc(t.name),`<div class="share-body">
+    openModal('共享账本',esc(t.name),`<div class="share-body">
       <p>${esc(status(t))} · 版本 ${revision} · ${esc(new Date(modified).toLocaleString('zh-CN'))}</p>
       ${err?`<p class="warning">${esc(err.message)}</p>`:''}
       ${existing?`<div class="field"><label for="invite-link">邀请链接</label><input id="invite-link" readonly value="${esc(link)}">
-       <small>持链接者可查看和编辑本行程。仅发给同行雪友。</small></div>
+       <small>持链接者可查看和编辑本账本。仅发给同行朋友。</small></div>
        <div class="share-buttons"><button class="button primary" id="copy-invite">复制邀请链接</button>${navigator.share?'<button class="button" id="native-share">系统分享</button>':''}</div>`:''}
        <div class="share-options"><button id="sync-now" class="text-button">立即同步</button>
        ${owner?'<button id="rotate-invite" class="text-button">更换邀请链接</button>':''}
@@ -247,7 +248,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
             const {sync:ignored,...local}=latest;
             replace(latest,local); localStorage.removeItem(keyFor(room));
             if(dialog.open && trigger.isConnected) closeModal();
-            notify('当前行程已转为本机保存');
+            notify('当前账本已转为本机保存');
           }
         });
       });
@@ -265,12 +266,12 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
       const remote=await call(room,keys);
       const existing=all().find(t=>t.sync?.room===room);
       const data=remote.trip;
-      openModal('加入共享行程',esc(data.name),
-        `<p>${esc(data.location)} · ${data.members.length} 人 · ${esc(data.currency)}</p>
-         <div class="field"><label for="join-member">你是哪位雪友？</label>
+      openModal('加入共享账本',esc(data.name),
+        `<p>${data.members.length} 人 · ${esc(data.currency)}</p>
+         <div class="field"><label for="join-member">你是哪一位？</label>
            <select id="join-member"><option value="">选择自己的昵称</option>${data.members.map(m=>`<option value="${m.id}" ${existing?.me===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>
            <small>身份只影响本机的个人账单。持链接者均可查看和编辑。若没有你的名字，请让朋友先添加。</small></div>`,
-        '<button class="button" data-action="close-modal">取消</button><button id="join-confirm" class="button primary">加入并查看账单</button>');
+        '<button class="button" data-action="close-modal">取消</button><button id="join-confirm" class="button primary">加入账本</button>');
       act('#join-confirm',()=>{
         const me=dialog.querySelector('#join-member').value;
         if(!me) throw new Error('先选择你的昵称。');
