@@ -1,5 +1,5 @@
 import { BUILD_VERSION } from './version.js';
-import { openEntry } from './entry.js';
+import * as entries from './entry.js';
 import { validateState, total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
@@ -25,7 +25,7 @@ const paths = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#117451'],['#efe7ff','#6542aa'],['#ffdfeb','#ae375e'],['#dcf5f9','#147084']];
 const emptyBook = () => ({version:1,active:null,trips:[]});
-let state=emptyBook(), profile=null, pendingInvite=null;
+let state=emptyBook(), profile=null, pendingInvite=null, reviewingExit=null;
 const pageSize=8;
 let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, indexReady=false;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
@@ -304,12 +304,14 @@ function render() {
   const t = trip();
   if (!viewId || !t) {
     viewId=null;
+    reviewingExit=null;
     $('#app').innerHTML=journeys();
     return;
   }
   const costs = page==='overview';
   $('#app').innerHTML=`<main id="main" class="ledger">
     ${ledgerHeader(t)}
+    ${reviewingExit===t.id?`<aside class="exit-guide">${exitPath(t)} <button class="text-button" data-action="delete-account">返回清单</button></aside>`:''}
     <div class="sheet">
       <nav class="tabs" aria-label="账本">
         <button aria-pressed="${costs}" data-page="overview">支出</button>
@@ -341,6 +343,7 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
   modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
   if (!modal.open) modal.showModal();
+  else modal.querySelector('.modal-head button').focus({preventScroll:true});
   modal.scrollTop=0;
 }
 function dismissModal() {
@@ -371,7 +374,7 @@ function formError(error) { const el=$('#form-error'); if (el && $('#modal').ope
 
 function expenseModal(id) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
-  expenseDraft=openEntry({
+  expenseDraft=entries.openEntry({
     t, existing, openModal, esc, avatar, money, today:recordedDay,
     async onSave(expense) {
       await updateTrip(current=>{
@@ -394,6 +397,7 @@ function enterJourney(id,replace=false) {
   refresh();
 }
 function books() {
+  reviewingExit=null;
   if (history.state?.inside) history.back();
   viewId=null;
   setPage('overview');
@@ -680,7 +684,7 @@ function deleteExpense(id) {
   const verb=item.kind==='refund'?'收到退款':'支付';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(person(item.payer).name)}${verb} ${money(item.amount)}</span>`,
-    '将删除已保存的记录，所有成员的余额会重新计算。','确认删除',
+    '将删除已保存的记录。'+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
     ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
   returnToEditor=()=>{
     modal.replaceChildren(...nodes);
@@ -732,15 +736,19 @@ function download(name, content, mime) {
   const url=URL.createObjectURL(new Blob([content],{type:mime})), link=document.createElement('a');
   link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function exportJSON() {
-  if (offline) throw new Error('请联网核对旅程后再备份。');
+async function completeList() {
   const trips=await listTrips(state.trips);
-  if (!trips.length) throw new Error('当前账号没有可导出的旅程。');
-  // Recheck the complete index at download time, including previously unseen pages.
+  // Recheck all pages before offering an export or account deletion.
   const {books}=await request('books');
   if (books.length!==trips.length || books.some(({id,revision},i)=>trips[i].id!==id || trips[i].sync.revision!==revision)) {
-    throw new Error('备份期间旅程有变化，请重新下载。');
+    throw new Error('核对期间旅程有变化，请重试。');
   }
+  return trips;
+}
+async function exportJSON() {
+  if (offline) throw new Error('请联网核对旅程后再备份。');
+  const trips=await completeList();
+  if (!trips.length) throw new Error('当前账号没有可导出的旅程。');
   const active=trips.some(t=>t.id===state.active)?state.active:trips.at(-1).id;
   download(`雪伴账本-${today()}.json`,exportBackup({version:1,trips,active}),'application/json;charset=utf-8');
   notify('已备份 '+trips.length+' 趟旅程，请妥善保存');
@@ -852,6 +860,7 @@ const actions={
   'manage-members':manageMembers,
   share:manageSharing,
   account:accountModal,
+  help:helpModal,
   migrate:migrationModal,
   retry:()=>work(boot),
   'refresh-books':()=>work(loadHome),
@@ -860,15 +869,15 @@ const actions={
     await loadHome();
   }),
   'refresh-account':()=>location.reload(),
-  'delete-account':deleteAccount,
+  'delete-account':()=>work(deleteAccount),
   transfer:()=>confirmSettlement(),
   'close-modal':dismissModal,
   'delete-trip':()=>{
     const t=trip();
     if (!t.sync.owner || t.sync.shared) return;
-    confirmModal('删除旅程',`将从云端永久删除「${esc(t.name)}」及其账目，所有设备都会移除这趟旅程。`,async()=>{
+    confirmRemoval('删除整趟旅程？',`<strong>${esc(t.name)}</strong><span>${t.members.length} 人 · ${money(total(t))}</span>`,'将从云端永久删除这趟旅程及所有账目。','确认删除',async()=>{
       await request('books/'+t.id,'DELETE',{revision:t.sync.revision});
-      removeJourney(t.id);
+      await removeJourney(t.id,true);
     });
   },
   'export-json':()=>work(exportJSON),
@@ -1044,8 +1053,28 @@ function renderAccount() {
   $('#app').innerHTML=`<main class="welcome auth" id="main">${brand()}
     <section class="new-book">${alpineScene()}<div class="welcome-body">${body}</div></section>
     <div class="auth-meta">账本保存在云端，加入旅程的朋友可以共同编辑。</div>
-    <footer>v${esc(BUILD_VERSION.label)}</footer></main>`;
+    <footer><button data-action="help">隐私与帮助</button><span>v${esc(BUILD_VERSION.label)}</span></footer></main>`;
 }
+function helpModal() {
+  const draft=$('#profile-name')?.value;
+  const answers=[
+    ['朋友发了邀请，怎么没看到名单？','请用自己的 ChatGPT 账号登录，首次只需设置昵称。回到原邀请页，或在登录的浏览器里重新打开聊天中的完整邀请。只打开首页不会加入旅程。链接失效时，请发起人重发。'],
+    ['选错人或找不到名字怎么办？','点旅程标题下的成员名单，在「我是谁」切换到空闲名字。付款人、分摊和转账不会跟着改，请核对原名字的账单。名字被占时，先请同行人改回，或找发起人核对。换账号后需重开邀请。'],
+    ['保存失败，要再记一笔吗？','先保留此页。联网后点「核对并重试」，或打开原账核对金额、付款人和日期。若确实重复，再删除多出的记录。转账只作记录，撤销不会退回实际付款。'],
+    ['谁可以看到账本？','由 ChatGPT 验证登录，平台管理会话。雪伴在云端保存账号标识、昵称、成员关系和账目。旅程默认私有。邀请可以转发，登录后凭邀请可见旅程名和待认领名字，加入后能查看和编辑整趟账。只发给同行人。'],
+    ['设备上会留下什么？','新账本和未提交的输入只在打开的页面中使用，不写入本机长期存储。关闭或刷新会丢失未保存输入。旧版账本在原浏览器手动迁移并核对后才清理。下载的备份和聊天里的邀请由你保管。'],
+    ['退出、收回访问和注销有什么不同？','退出登录保留云端资料。退出旅程或被收回访问后，原名字和历史分摊仍在。发起人删除旅程会移除整本账，保留随机编号防止迟到请求重新创建。注销雪伴会删除账号资料，不影响 ChatGPT 账号、他人的账本或已下载的文件。']
+  ];
+  openModal('隐私与帮助','',`<section class="help-topics">${answers.map(([q,a])=>
+    `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`,
+    draft===undefined?'<button class="button primary" data-action="close-modal">完成</button>':
+      '<button class="button" id="back-account">返回我的账号</button>');
+  if (draft!==undefined) $('#back-account').onclick=()=>{
+    accountModal();$('#profile-name').value=draft;
+    $('#modal [data-action=help]').focus();
+  };
+}
+
 function accountModal() {
   openModal('我的账号','通过 ChatGPT 登录',`
     <form id="rename-account" autocomplete="off"><div class="field"><label for="profile-name">默认昵称</label>
@@ -1056,26 +1085,60 @@ function accountModal() {
       <h3>账号与数据</h3>
       <p>${knownIds.size} 趟旅程保存在云端。换设备登录同一个账号就能继续使用。</p>
       <p>雪伴使用站点提供的账号标识，保存昵称和账目。未邀请的旅程仅自己可见。退出后，此页不保留账单。</p>
+      <button class="text-button" data-action="help">隐私与帮助</button>
       <button class="text-button" data-action="backup">导入与备份</button>
       <button class="text-button danger" data-action="delete-account">注销雪伴账号</button>
     </section>`,`${signOutLink('退出登录')}<button class="button primary" form="rename-account" type="submit">保存昵称</button>`);
 }
-function deleteAccount() {
-  if (knownIds.size) {
-    openModal('注销雪伴账号','',`<p>还有 ${knownIds.size} 趟旅程。请先备份所需数据，删除自己的旅程或退出朋友的旅程，避免误删账目。</p>
-      <p class="hint">在旅程内点标题即可删除。共同记账时，先在「邀请」停止共享，或在「共享」退出旅程。</p>`,
-      '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">知道了</button>');
+const exitPath=t=>!t.sync.owner?'我加入的 · 在「共享」中退出'
+  :t.sync.shared?'我创建的 · 先在「邀请」停止共享':'我创建的 · 点旅程名可删除';
+async function deleteAccount() {
+  openModal('注销雪伴账号','','<p role="status">正在核对所有旅程…</p>');
+  let trips;
+  try {
+    if (offline) throw new Error();
+    trips=await completeList();
+  } catch(err) {
+    if (err.status===401) throw err;
+    openModal('注销雪伴账号','','<p role="alert">未能核对所有旅程，请联网后重试。账号未注销。</p>',
+      '<button class="button primary" data-action="delete-account">重新核对</button>');
     return;
   }
-  confirmModal('注销雪伴账号','将永久删除云端的雪伴账号和昵称，不影响你的 ChatGPT 账号。此操作无法撤销。',async()=>{
-    await request('account','DELETE',{confirm:true});
-    clearSession();
-    sessionChannel?.postMessage('end');
-    notify('雪伴账号已注销');
-  });
+  if (trips.length) {
+    const rows=trips.map((t,i)=>{
+      const teammates=t.members.filter(m=>m.id!==t.me).slice(0,3).map(m=>m.name);
+      return `<button class="exit-trip" data-review="${i}">
+        <span><strong>${esc(t.name)}</strong><small>第 ${i+1} 趟 · ${esc(t.start)} · ${t.members.length} 人 · ${money(total(t),t.currency)}</small>
+        ${teammates.length?`<small>${esc(teammates.join('、'))}</small>`:''}
+        <small class="exit-path">${exitPath(t)}</small></span>${icon('chevron')}</button>`;
+    }).reverse().join('');
+    openModal('注销前处理旅程','',`<p>还有 ${trips.length} 趟旅程。请先备份需要的账目，再逐趟打开核对。</p>
+      <p class="hint">退出朋友的旅程会保留你的历史分摊。删除自己创建的旅程会移除整本账，无法恢复。</p>${rows}`,
+      '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">稍后处理</button>');
+    for(const row of document.querySelectorAll('[data-review]'))row.onclick=()=>work(async()=>{
+      const selected=trips[Number(row.dataset.review)];
+      let fresh;
+      try {fresh=await readTrip(selected.id);}
+      catch(err) {if (err.status===404) return deleteAccount(); throw err;}
+      closeModal();
+      applyTrip(fresh);
+      reviewingExit=fresh.id;
+      enterJourney(fresh.id);
+    });
+    return;
+  }
+  confirmRemoval('注销雪伴账号？','<strong>永久删除雪伴账号和昵称</strong>',
+    '不影响 ChatGPT 账号、其他旅程保留的历史分摊或已下载的文件。此操作无法撤销。','确认注销',async()=>{
+      try {await request('account','DELETE',{confirm:true});}
+      catch(err) {if (err.status===409) return deleteAccount();throw err;}
+      clearSession();
+      sessionChannel?.postMessage('end');
+      notify('雪伴账号已注销');
+    });
 }
 function clearSession() {
   epoch++;
+  reviewingExit=null;
   forgetAccount();
   profile=null;
   state=emptyBook();
@@ -1136,12 +1199,14 @@ function migrationModal() {
   });
 }
 
-function removeJourney(id) {
+async function removeJourney(id,completed=false) {
+  const returnToList=completed && reviewingExit===id;
   knownIds.delete(id);
   missed.delete(id);
   state.trips=state.trips.filter(t=>t.id!==id);
   state.active=state.trips.at(-1)?.id || null;
   books();
+  if (returnToList) await deleteAccount();
 }
 function manageSharing() {
   const t=trip();
@@ -1149,7 +1214,8 @@ function manageSharing() {
     openModal('共同记账',esc(t.name),'<p>你已使用雪伴账号加入，可以查看和修改这趟旅程。退出后，你之前的账目会保留，重新加入需要有效邀请。</p>',
       '<button class="delete-button" id="leave">退出旅程</button><button class="button primary" data-action="close-modal">完成</button>');
     $('#leave').onclick=()=>confirmModal('退出旅程','这趟旅程将从你的账号移除。',async()=>{
-      await changeTrip(t,'leave');removeJourney(t.id);
+      await changeTrip(t,'leave');
+      await removeJourney(t.id,true);
     });
     return;
   }

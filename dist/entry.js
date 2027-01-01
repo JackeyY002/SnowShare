@@ -1,6 +1,24 @@
-import {allocate, toCents, uid} from './ledger.js';
+import {allocate, balances, toCents, uid} from './ledger.js';
 
 const $ = selector => document.querySelector(selector);
+
+// Only this expense's effect is shown. An unrelated repayment or another
+// skier's new expense can change the total, never the difference shown here.
+export function balanceChange(members,original,updated,money) {
+  const forRow=row=>balances({members,expenses:row?[row]:[],transfers:[]});
+  const before=forRow(original),after=forRow(updated);
+  const groups=new Map();
+  for (const {id,name} of members) {
+    const delta=after[id].net-before[id].net;
+    if (!delta) continue;
+    if (!groups.has(delta)) groups.set(delta,[]);
+    groups.get(delta).push(name);
+  }
+  if (!groups.size) return '';
+  const lines=Array.from(groups,([delta,names])=>
+    names.join('、')+(names.length>1?' 各':' ')+(delta>0?'+':'−')+money(Math.abs(delta)));
+  return '本笔引起的余额变化 · '+lines.join(' · ');
+}
 
 export function openEntry({t, existing, openModal, esc, avatar, money, today, onSave}) {
   const id = existing?.id || uid();
@@ -45,6 +63,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
       <div id="split-preview" role="status" aria-atomic="true" hidden></div>
+      ${existing?'<div class="change-impact" id="edit-impact" role="status" aria-atomic="true" hidden></div>':''}
       ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
       ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
       <div class="participants">
@@ -77,6 +96,18 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   function preview() {
     let shares = {};
     try { shares = calculate(); } catch { /* Show validation when saving, not while typing. */ }
+    if (existing) {
+      const impact=$('#edit-impact');
+      const change=Object.keys(shares).length ? balanceChange(t.members,existing,
+        {...existing,amount:amount(),payer:payerSelect.value,shares},money) : '';
+      if (change!==impact.textContent) {
+        impact.textContent=change;
+        impact.hidden=!change;
+        impact.scrollTop=0;
+        if (impact.scrollHeight>impact.clientHeight) impact.tabIndex=0;
+        else impact.removeAttribute('tabindex');
+      }
+    }
     const count='· '+selected.size+' 人';
     $('#split-count').textContent=count;
     const saveCount=$('.save-count');
@@ -128,11 +159,18 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   payerSelect.closest('.payer-row').after(payerHint);
   function showPayer() {
     const name = payerSelect.selectedOptions[0].text;
-    payerHint.textContent = name.length>11 ? '已选 '+name : '';
+    payerHint.textContent = name.length>11 || payerSelect.offsetWidth<parseFloat(getComputedStyle(payerSelect).fontSize)*(name.length+1.8) ? '已选 '+name : '';
     payerHint.hidden = !payerHint.textContent;
   }
-  payerSelect.onchange=showPayer;
+  payerSelect.onchange=()=>{showPayer();preview();};
   showPayer();
+  if (typeof ResizeObserver==='function') {
+    const sizeObserver=new ResizeObserver(()=>{
+      if (!payerSelect.isConnected) return sizeObserver.disconnect();
+      showPayer();
+    });
+    sizeObserver.observe(payerSelect);
+  }
   input.addEventListener('input', preview);
   preview();
   if (!fixed) input.focus({preventScroll:true});
