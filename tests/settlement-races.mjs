@@ -91,4 +91,23 @@ await run(async()=>{
   await b.context().close();
   for (const kind of ['expenses','transfers'])for(const before of [false,true])await midnight(a,id,kind,before);
   await net(a,[11110,-11110]);await inspect(a);
+
+  // Local validation must not create the business date of a future transfer.
+  const before=await a.evaluate(()=>new Date(2027,0,10,23,59,30).getTime());
+  await a.clock.setFixedTime(before);
+  let puts=0;
+  a.on('request',r=>{if(r.method()==='PUT')puts++;});
+  await click(a,'[data-settle]');
+  await a.fill('#transfer-amount','111.11');await click(a,'#confirm-button');
+  assert.match(await a.innerText('#form-error'),/不超过待付款/);
+  assert.equal(puts,0);
+  await a.clock.setFixedTime(before+90000);
+  await a.fill('#transfer-amount','1.65');await click(a,'#confirm-button');await modalClosed(a);
+  const corrected=await latest(a,id);
+  assert.equal(puts,1);
+  assert.equal(corrected.transfers.at(-1).amount,165);
+  console.log('Corrected transfer date',corrected.transfers.at(-1).date);
+  assert.equal(corrected.transfers.at(-1).date,'2027-01-11');
+  await net(a,[10945,-10945]);await inspect(a);
+  console.log('PASS a rejected amount before midnight does not backdate the first valid payment');
 });
