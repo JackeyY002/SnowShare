@@ -932,7 +932,7 @@ function compareRecord(comparison) {
   const credit=local.kind==='refund';
   const heading=transfer?'转账重复了吗？':credit?'这笔退款记过了吗？':'是同一笔吗？';
   const prior=comparison.priorCount;
-  const note=prior?'收款人、退款金额和每人抵扣相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
+  const note=prior?'收款人和退款金额相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
     '相同的'+(transfer?'转账双方和金额':'付款人、金额和每人份额')+'。若只有一笔，请保留已有记录。';
   const who=transfer?receiptName(local.from)+' → '+receiptName(local.to):
     receiptName(local.payer)+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
