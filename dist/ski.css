@@ -289,3 +289,10 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .section-header,.under-form,.totals {flex-wrap:wrap}
   .totals button {text-align:left}
 }
+
+/* Make the current profile visible without assigning a trip identity for them. */
+.join-account {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 12px;margin-bottom:8px}
+.join-account span,.pick-people button {min-width:0;overflow-wrap:anywhere}
+.join-account .logout {display:inline-flex;align-items:center}
+.pick-people button.matched {box-shadow:inset 0 0 0 2px var(--blue)}
+#join-people:empty {display:none}

@@ -136,7 +136,10 @@ export async function handleApi(request, db) {
     let member = input.member;
     if (input.name !== undefined) {
       if (!validName(input.name)) return error(422,'请填写昵称。');
-      if (data.members.some(m=>nicknameKey(m.name)===nicknameKey(input.name))) return error(422,'昵称已存在，请选择名单中的名字或换一个昵称。');
+      const existing=data.members.find(m=>nicknameKey(m.name)===nicknameKey(input.name));
+      if (existing) return error(422,claimed.includes(existing.id)
+        ? '这个名字已被认领。请先找发起人核对，确实同名再用不同的称呼。'
+        : '名单里已有这个名字，请点自己的名字加入。');
       member = crypto.randomUUID();
       data.members.push({id:member,name:input.name.trim()});
     }

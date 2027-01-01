@@ -205,13 +205,13 @@ function journeys() {
     ${more?'<button class="button" data-action="older-trips">显示更早的旅程（还有 '+more+' 趟）</button>':''}</div>`
     : `<div class="new-book">${alpineScene()}
         <div class="welcome-body"><h1>我的旅程</h1>
-          <p class="hint">旅程保存在你的账号里，登录后可在其他设备继续记账。</p>${create}</div>
+          <p class="hint">朋友已建好旅程？请用这个浏览器打开朋友发来的邀请。</p>${create}</div>
       </div>`;
   return `<main id="main" class="home${state.trips.length?'':' first-trip'}">
     <header class="account-bar">${brand()}<button data-action="account" class="profile-button" aria-label="我的账号，${esc(profile.nickname)}">
       <span aria-hidden="true" class="profile-badge">${esc(Array.from(profile.nickname)[0])}</span><span>${esc(profile.nickname)}</span></button></header>
     ${notices()}
-    ${inviteHint?'<p class="storage-warning">请重新打开朋友发来的邀请链接，选择你的名字。</p>':''}
+    ${inviteHint?'<p class="storage-warning" role="status">请在同一浏览器里重新打开朋友发来的邀请链接，选择你的名字。</p>':''}
     ${hasOld?`<aside class="legacy">发现旧版账本<button class="text-button" data-action="migrate">迁移到云端</button></aside>`:''}
     <section id="journeys">${list}</section>
     ${footer()}</main>`;
@@ -400,7 +400,7 @@ function books() {
   refresh();
 }
 window.addEventListener('popstate',()=>{
-  if (location.hash.startsWith('#join=')) return;
+  if (/^#join(?:=|$)/.test(location.hash)) return;
   if (saving) return;
   if ($('#modal').open) {
     if (viewId && !history.state?.inside) history.pushState({inside:true},'',location.pathname);
@@ -935,7 +935,9 @@ async function resumeInvite() {
     channel.close();
   }
 }
+const incompleteInvite='邀请链接不完整。请从聊天里重新打开完整邀请，或请发起人重发。';
 function registrationHint() {
+  if (pendingInvite===false) return incompleteInvite;
   if (pendingInvite) return '已通过 ChatGPT 登录。填写昵称后，选择你的名字或直接加入旅程。';
   if (inviteHint) return '填写昵称后，请重新打开朋友发来的邀请链接。';
   return '已通过 ChatGPT 登录。填写朋友熟悉的名字，开始你的第一趟旅程。';
@@ -958,9 +960,11 @@ function renderAccount() {
     const signIn=loginLink();
     const target=resumeChannel?'_blank':'_top';
     body=`<h1>${pendingInvite?'你收到了一份旅程邀请':'一起滑雪，轻松分账'}</h1>
-      <p>${pendingInvite?'登录后选择自己的名字，或用昵称加入。没看到名单时，请再打开一次原邀请。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
+      <p>${pendingInvite===false?incompleteInvite:pendingInvite?
+        '保留此页，登录后选择你的名字。没看到名单？在登录的浏览器里重开原邀请。':
+        '用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
       <a class="button primary" href="${signIn}" target="${target}" rel="noopener noreferrer">使用 ChatGPT 登录</a>
-      <div class="under-form"><span>首次使用？</span><a class="text-button" href="${signIn}" target="${target}" rel="noopener noreferrer">注册雪伴账号</a></div>`;
+      <div class="under-form"><span>首次只需再填昵称</span><a class="text-button" href="${signIn}" target="${target}" rel="noopener noreferrer">注册雪伴账号</a></div>`;
   }
   $('#app').innerHTML=`<main class="welcome auth" id="main">${brand()}
     <section class="new-book">${alpineScene()}<div class="welcome-body">${body}</div></section>
@@ -1110,7 +1114,7 @@ async function invitePanel(t,action) {
 }
 
 function takeInvite() {
-  if (!location.hash.startsWith('#join=')) return false;
+  if (!/^#join(?:=|$)/.test(location.hash)) return false;
   pendingInvite=location.hash.match(invitePattern) || false;
   inviteHint=false;
   history.replaceState(viewId?{inside:true}:null,'',location.pathname);
@@ -1123,16 +1127,23 @@ function openPendingInvite() {
 }
 async function joinInvite(match) {
   pendingInvite=null;
-  if (!match) {notify('邀请链接不完整，请联系发起人。');return;}
+  if (!match) {
+    openModal('邀请链接不完整','', '<p>请从聊天里重新打开完整邀请，或请发起人重发。</p>',
+      '<button class="button primary" data-action="close-modal">知道了</button>');
+    return;
+  }
   const [,id,key]=match;
   const path='join/'+id;
+  let newlyJoined=false;
   openModal('正在核对邀请','', '<p>请稍候…</p>','',id);
   async function showPicker(hint='') {
     const options=await request(path,'GET',undefined,key);
     if (options.joined) return finish();
     openModal(options.members.length?'你是哪一位？':'加入旅程',esc(options.name),`
-      <div class="pick-people" id="join-people">${options.members.map(m=>`<button data-join="${m.id}">${esc(m.name)}</button>`).join('')}</div>
-      <p class="hint">${options.members.length?'只显示未被认领的名字。':''}加入后，旅程中的朋友都可以查看和编辑账目。</p>
+      <div class="join-account"><span>当前昵称 · <strong>${esc(profile.nickname)}</strong></span>${signOutLink('换账号')}</div>
+      <div class="pick-people" id="join-people">${options.members.map(m=>
+        `<button data-join="${m.id}" class="${nicknameKey(m.name)===nicknameKey(profile.nickname)?'matched':''}">${esc(m.name)}</button>`).join('')}</div>
+      <p class="hint">${options.members.length?'点自己的名字加入，一起查看和编辑账目。':'现有名字都已被认领。'}若之前有人替你记过账，请先找发起人核对名字，避免重复添加。</p>
       <button id="join-other" class="text-button">名单里没有我</button>
       <form id="join-form" hidden autocomplete="off">
         <label for="join-name">我的昵称</label><input id="join-name" maxlength="24" required value="${esc(profile.nickname)}">
@@ -1140,11 +1151,12 @@ async function joinInvite(match) {
       </form>`,'',id);
     if (hint) formError(hint);
     async function submit(selection) {
+      newlyJoined=true;
       try {await request(path,'POST',{...selection,revision:options.revision},key);}
       catch(err) {
         if(err.status===409 || err.unknown) {
           // Query membership before offering another choice after a lost reply.
-          try { return await showPicker(err.status===409?'名单刚有变化，请重新选择。':'还未加入，请重新选择。'); }
+          try { return await showPicker(err.status===409?'名单有变化，请重新选择。找不到名字时，请先和发起人核对。':'还未确认加入，请先核对名单。'); }
           catch(checkError) {return retryJoin(checkError);}
         }
         if (err.status===404) return retryJoin(err);
@@ -1157,7 +1169,15 @@ async function joinInvite(match) {
     $('#join-other').onclick=()=>{ $('#join-form').hidden=false;$('#join-other').hidden=true;$('#join-name').select(); };
     $('#join-form').onsubmit=e=>{
       e.preventDefault();e.stopPropagation();
-      work(()=>submit({name:$('#join-name').value.trim()}));
+      const name=$('#join-name').value.trim();
+      if (!name) return formError('请填写昵称。');
+      const taken=options.members.find(m=>nicknameKey(m.name)===nicknameKey(name));
+      if (taken) {
+        formError('名单里已有这个名字。请核对后点上方的名字加入。');
+        $('#join-people [data-join="'+CSS.escape(taken.id)+'"]').focus();
+        return;
+      }
+      work(()=>submit({name}));
     };
     if(!options.members.length) {
       $('#join-form').hidden=false;
@@ -1165,7 +1185,9 @@ async function joinInvite(match) {
     }
   }
   async function finish() {
-    applyTrip(await readTrip(id));closeModal();enterJourney(id,true);
+    const fresh=await readTrip(id);
+    applyTrip(fresh);closeModal();enterJourney(id,true);
+    if (newlyJoined) notify('你是 '+person(fresh.me).name+'。选错了？点成员名单改回。');
   }
   function retryJoin(err) {
     if (err.status===401) return;
