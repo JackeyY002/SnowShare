@@ -10,11 +10,17 @@ import {handleApi} from '../services/sync/api.js';
 
 const baseline='05a2bbfcf85e80cf84ecf19a6f19e86cd8b3cc33';
 async function priorService(){
-  // The two relative JS imports are byte-identical on this release pair.
-  execFileSync('git',['diff','--exit-code',baseline,'--','dist/ledger.js','dist/shared.js']);
-  const text=execFileSync('git',['show',baseline+':services/sync/api.js'],{encoding:'utf8'});
-  const source=text.replaceAll('../../dist/',new URL('../dist/',import.meta.url).href);
-  return (await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).handleApi;
+  // Resolve the entire old service from its own commit, including both pure modules.
+  const read=path=>execFileSync('git',['show',baseline+':'+path],{encoding:'utf8'});
+  const asModule=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
+  let source=read('services/sync/api.js');
+  for(const name of ['ledger','shared']){
+    const path='dist/'+name+'.js';
+    assert(source.includes('../../'+path));
+    source=source.replaceAll('../../'+path,asModule(read(path)));
+  }
+  assert(!source.includes('../../dist/'));
+  return (await import(asModule(source))).handleApi;
 }
 
 export async function checkRecovery(snapshot,expected){
