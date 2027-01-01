@@ -1093,11 +1093,12 @@ function confirmSettlement(index,whole) {
         const fresh=await liveSnapshot(()=>readTrip(t.id));
         if (!next.isConnected || next.hidden || trip()!==t) return;
         if (fresh.me!==t.me || fresh.sync.revision!==t.sync.revision) {
+          next.hidden=true;
           throw new Error('账目或身份有变化，本次未记入。请关闭后核对最新余额。');
         }
         if (toCents(input.value,1_000_000_000_000)===amount) confirmSettlement(undefined,{suggestion:p,amount});
       });
-      throw new Error('这里可记不超过待付款 '+money(p.amount)+' 的金额。若一次付了 '+money(amount)+'，请到「补记转账」核对双方，记一整笔。');
+      throw new Error('这里最多记 '+money(p.amount)+'。若一次付了 '+money(amount)+'，请点「去补记整笔」，核对双方后再确认。');
     }
     // Invalid local input has not started a payment. Pin the date only for
     // a valid attempt, then keep it across any late or missing response.
