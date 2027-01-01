@@ -55,7 +55,13 @@ try {
   assert.equal(await page.inputValue('#trip-name'),'升级时保留输入');
   await page.reload();await page.waitForSelector('a[href^="/signin-with-chatgpt"]');
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),source);
-  assert.equal(await page.innerText('footer'),'v'+BUILD_VERSION.label);
+  async function checkFooter(target) {
+    assert.equal(await target.innerText('footer > span'),'v'+BUILD_VERSION.label);
+    assert.equal(await target.innerText('footer [data-action=help]'),'隐私与帮助');
+    assert(await target.isVisible('footer > span'));
+    assert(await target.isVisible('footer [data-action=help]'));
+  }
+  await checkFooter(page);
   for(const mixedEntry of [true,false]) {
     const clean=await browser.newContext({locale:'zh-CN'});
     const tab=await clean.newPage();
@@ -71,7 +77,7 @@ try {
     await tab.goto(url,{waitUntil:'commit'});
     await tab.waitForSelector('a[href^="/signin-with-chatgpt"]');
     assert.deepEqual(failures,[]);
-    assert.equal(await tab.innerText('footer'),'v'+BUILD_VERSION.label);
+    await checkFooter(tab);
     assert.equal(await tab.evaluate(k=>localStorage.getItem(k),key),JSON.stringify({version:1,active:null,trips:[]}));
     await clean.close();
   }

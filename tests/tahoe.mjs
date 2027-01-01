@@ -1,4 +1,5 @@
 import {checkDoublePayment} from './double-payment.mjs';
+import {checkRecovery} from './tahoe-recovery.mjs';
 // Independent integer-cent oracle. Never derive expected values from the ledger implementation.
 import {assert,run,url,click,action,close,device,register,newBook,expense,save,inspect,modalClosed,
   net,latest,bookId,ready,fit,shot} from './cloud-fixture.mjs';
@@ -199,6 +200,10 @@ async function route(solo) {
   assert.deepEqual(restored.expenses,final.expenses);
   console.log('PASS edit after settlement: unchanged title amount, 1c remainder, 66600, reverse to zero, all nine payments unchanged');
   for(const p of [a,c,l,winter])await p.context().close();
-  if(!solo)for(const keep of [false,true])await checkDoublePayment(beforePayments,keep);
+  if(!solo){
+    await checkRecovery(beforePayments,initial);
+    await checkRecovery(final,zero);
+    for(const keep of [false,true])await checkDoublePayment(beforePayments,keep);
+  }
 }
 await run(async()=>{await route(false);await route(true);});

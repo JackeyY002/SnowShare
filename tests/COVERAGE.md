@@ -98,3 +98,5 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/webkit" node .cache/browser/node_modules/p
 两引擎共同增加 arrival、bindings、accessibility、exit、exit-changes、mixed-client。覆盖首次加入和重复打开、纠正身份、撤销单人权限与旧页面、已结清后改账、放大和焦点、重名旅程与跨账号退出。mixed-client 从本地 Git 读取 2.0.11 前端，需要保留原版提交。用 `node tests/list-speed.mjs` 测 1、20、100 趟的首屏加载。
 
 `node tests/steady.mjs --check` 只预演操作顺序。`node tests/steady.mjs --hour` 保持真实计时到 60 分钟，记录首笔费用的双向前台延迟、后台和断网时长、旧邀请及权限、最后三端独立核对。无头环境若无法真正隐藏标签，日志会明确标注模拟可见性。登录、聊天跳转和云端依旧使用本机隔离环境，不能替代真机、独立身份或生产网络体验。
+
+Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结清前和结清后的快照。先换绑定和撤销访问，再切换至 Git 中的 2.0.11 处理函数，最后切回当前服务。两版都要拒绝原账号和旧链接，保留第三人的访问。这里不运行托管平台回滚。
