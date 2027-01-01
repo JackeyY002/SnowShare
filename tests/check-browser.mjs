@@ -10,7 +10,7 @@ if (!['chrome','webkit','both'].includes(target) || process.argv.length>3) {
   process.exit(2);
 }
 
-const suite=['drafts','mobile','first-group','keyboard-roster','name-feedback','invite-entry','cloud-browser','flows','files',
+const suite=['drafts','mobile','first-group','keyboard-roster','name-feedback','create-feedback','invite-entry','cloud-browser','flows','files',
   'sessions','settlement-races','directory','tahoe',
   'arrival','bindings','extra-name','accessibility','exit','exit-changes','exit-inflight','exit-return','mixed-client',
   'review-race','twins','friend-copy','bill-destinations','manual-copy','manual-return','create-receipt','create-overlap',
