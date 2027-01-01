@@ -2028,9 +2028,16 @@ async function joinInvite(match) {
   const path='join/'+id;
   let newlyJoined=false;
   openModal('正在核对邀请','', '<p id="checking-invite">请稍候…</p>','',id);
-  async function showPicker(hint='') {
+  async function showPicker(hint='',previous) {
     const options=await request(path,'GET',undefined,key);
     if (options.joined) return finish();
+    // A new expense alone advances the trip version. Never auto-claim,
+    // or assume that the same button position still means the same guest.
+    if (previous) {
+      hint=options.members.some(m=>m.id===previous.id && m.name===previous.name)
+        ? '旅程刚更新，请再点一次自己的名字。'
+        : '刚才的身份已不可选，请先和发起人核对。';
+    }
     openModal(options.members.length?'你是哪一位？':'加入旅程',esc(options.name),`
       <div class="join-account"><span>当前昵称 · <strong>${esc(profile.nickname)}</strong></span>${signOutLink('换账号',true)}</div>
       <div class="pick-people" id="join-people">${options.members.map(m=>
@@ -2048,8 +2055,11 @@ async function joinInvite(match) {
       catch(err) {
         if(err.status===409 || err.unknown) {
           // Query membership before offering another choice after a lost reply.
-          try { return await showPicker(err.status===409?'名单有变化，请重新选择。找不到名字时，请先和发起人核对。':'还未确认加入，请先核对名单。'); }
-          catch(checkError) {return retryJoin(checkError);}
+          try {
+            if(err.status===409) return await showPicker('旅程刚更新，请重新核对名单。',
+              options.members.find(m=>m.id===selection.member));
+            return await showPicker('还未确认加入，请先核对名单。');
+          } catch(checkError) {return retryJoin(checkError);}
         }
         if (err.status===404) return retryJoin(err);
         throw err;
