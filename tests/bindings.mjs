@@ -45,7 +45,7 @@ await run(async()=>{
   const other=await device('realAlex',390);await other.goto(url);await other.waitForSelector('.journey');
   await latest(other,id);await expense(other,'33','旧标签页',null);
   await choose(friend,'Alex');await fit(friend);await shot(friend,'switch');
-  await action(friend,'manage-members');
+  await click(friend,'#modal [data-action=manage-members]');
   assert.equal(await friend.inputValue('#my-identity'),before.members[2].id);
   await close(friend);
   await choose(friend,'Alex');
