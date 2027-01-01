@@ -36,7 +36,7 @@ export function recentRosters(t) {
   return choices;
 }
 
-export function openEntry({t, existing, openModal, esc, avatar, money, today, onSave, onRefund}) {
+export function openEntry({t, existing, openModal, esc, avatar, money, receiptName, today, onSave, onRefund}) {
   const id = existing?.id || uid();
   const refund = existing?.kind === 'refund';
   // A previous itemized or unequal bill must keep its amounts when editing its name or payer.
@@ -57,7 +57,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const previousName=prior?.title && prior.title!=='支出'?prior.title:'最近名单';
   function rosterText(ids,forChoice=false) {
     const include=ids.size<=people.length/2;
-    const names=people.filter(m=>ids.has(m.id)===include).map(m=>!forChoice && m.id===t.me?'我':m.name);
+    const names=people.filter(m=>ids.has(m.id)===include).map(m=>!forChoice && m.id===t.me?'我':receiptName?.(m.id) ?? m.name);
     return (include?'参与':'未参与')+' · '+names.join('、');
   }
   openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', '', `

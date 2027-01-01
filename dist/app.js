@@ -37,6 +37,12 @@ let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
 const person = id => trip().members.find(m => m.id === id);
+// A participant may literally be named “我”. Keep that nickname distinct
+// from the reader on receipts and in statements forwarded to other people.
+const receiptName = id => {
+  const name=person(id).name;
+  return nicknameKey(name)==='我'?'昵称「我」':name;
+};
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Keep the original local day when retrying an uncertain write after midnight.
 function recordedDay() { return intent.recordedDay ??= today(); }
@@ -271,7 +277,7 @@ function expenses(t) {
   let last;
   const list = rows.map(e=>{
     const payer = person(e.payer);
-    const who = payer.id === t.me ? '我' : esc(payer.name);
+    const who = payer.id === t.me ? '我' : esc(receiptName(payer.id));
     const n = Object.keys(e.shares).length;
     const verb = e.kind==='refund' ? '收到了退款' : '支付';
     const people = e.mode==='equal' ? `${n} 人平分` : `${n} 人分摊`;
@@ -304,7 +310,7 @@ function settlements(t) {
   const remaining=money(plan.reduce((sum,p)=>sum+p.amount,0));
   const involvesMe = p=>p.from===t.me || p.to===t.me;
   plan.sort((a,b)=>Number(involvesMe(b))-Number(involvesMe(a)));
-  const name = id=>id===t.me?'我':esc(person(id).name);
+  const name = id=>id===t.me?'我':esc(receiptName(id));
   const payments = plan.map(p=>`<div class="payment">
     <span class="parties"><b>${name(p.from)}</b><span class="sr-only">支付给</span>${icon('arrow')}<b>${name(p.to)}</b></span>
     <span class="value">${money(p.amount)}</span>
@@ -333,7 +339,7 @@ function settlements(t) {
 function setupFind(t,prior) {
   const button=$('#find-expenses'),panel=$('#find-controls'),input=$('#expense-query');
   const count=$('#expense-matches');
-  const members=new Map(t.members.map(m=>[m.id,nicknameKey(m.name)]));
+  const members=new Map(t.members.map(m=>[m.id,nicknameKey(receiptName(m.id))]));
   const names=new Set(members.values());
   const data=new Map(t.expenses.map(e=>[e.id,e]));
   const rows=[...document.querySelectorAll('.expense-row')];
@@ -478,7 +484,13 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
   if (!modal.open) {
     const origin=document.activeElement?.closest('#app button');
     const attr=origin?.getAttributeNames().find(k=>k.startsWith('data-'));
-    focusAfterClose=attr ? '['+attr+'="'+CSS.escape(origin.getAttribute(attr))+'"]' : null;
+    focusAfterClose=attr?{selector:'['+attr+'="'+CSS.escape(origin.getAttribute(attr))+'"]'}:null;
+    if (attr==='data-edit-expense' && $('#find-controls:not([hidden])')) {
+      const visible=[...document.querySelectorAll('.expense-row:not([hidden])')];
+      const index=visible.indexOf(origin);
+      if (index!==-1) focusAfterClose.nearby=[visible[index+1],visible[index-1]]
+        .filter(Boolean).map(el=>'[data-edit-expense="'+CSS.escape(el.dataset.editExpense)+'"]');
+    }
   }
   modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
@@ -519,7 +531,7 @@ function expenseModal(id,refundOf) {
   if (sourceId && (!source || !entries.openRefund)) return notify('请刷新旅程后再记退款。');
   const open=source ? entries.openRefund : entries.openEntry;
   expenseDraft=open({
-    t, existing, source, openModal, esc, avatar, money, today:recordedDay,
+    t, existing, source, openModal, esc, avatar, money, receiptName, today:recordedDay,
     onRefund() {
       if (saving) return;
       if (intent.pending || edited) return formError('请先保存或核对原支出，再记退款。');
@@ -870,7 +882,7 @@ function confirmRemoval(title,detail,description,verb,action) {
 function undoTransfer(id) {
   const item=trip().transfers.find(p=>p.id===id);
   if (!item) return;
-  const people=esc(person(item.from).name)+' → '+esc(person(item.to).name);
+  const people=esc(receiptName(item.from))+' → '+esc(receiptName(item.to));
   confirmRemoval('撤销这笔转账记录？',
     `<strong>${people}</strong><span>${item.date} · ${money(item.amount)}</span>`,
     '余额会重新计算。实际转出的款项不会退回。','确认撤销',
@@ -885,7 +897,7 @@ function deleteExpense(id) {
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   confirmRemoval('删除这笔记录？',
-    `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(person(item.payer).name)}${verb} ${money(item.amount)}</span>`,
+    `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
     '将删除已保存的记录。'+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
     ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
   returnToEditor=editor;
@@ -918,8 +930,8 @@ function compareRecord(comparison) {
   const transfer=field==='transfers';
   const editor=holdEditor(transfer?'#transfer-amount':'#expense-amount');
   const heading=transfer?'转账重复了吗？':'是同一笔吗？';
-  const who=transfer?person(local.from).name+' → '+person(local.to).name:
-    person(local.payer).name+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
+  const who=transfer?receiptName(local.from)+' → '+receiptName(local.to):
+    receiptName(local.payer)+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
   const label=e=>esc(e.date+(transfer?'':' · '+e.title));
   openModal(heading,'',`<div class="compare-rows">
     <strong>${money(local.amount)} · ${esc(who)}</strong>
@@ -945,7 +957,7 @@ function confirmSettlement(index) {
   const t=trip(), p=settlementPlan(t)[index];
   if(index!==undefined && !p) return;
   const options = id=>t.members.map(m=>`<option value="${m.id}" ${m.id===id?'selected':''}>${esc(m.name)}</option>`).join('');
-  const parties = p ? `<strong>${esc(person(p.from).name)}</strong> 支付给 <strong>${esc(person(p.to).name)}</strong>，待付 ${money(p.amount)}。可分次记录。`
+  const parties = p ? `<strong>${esc(receiptName(p.from))}</strong> 支付给 <strong>${esc(receiptName(p.to))}</strong>，待付 ${money(p.amount)}。可分次记录。`
     : `<div class="field-row"><div class="field"><label for="paid-by">付款人</label><select id="paid-by">${options(t.me)}</select></div>
       <div class="field"><label for="paid-to">收款人</label><select id="paid-to">${options(t.members.find(m=>m.id!==t.me)?.id)}</select></div></div>`;
   const transferId=uid();
@@ -1080,7 +1092,7 @@ function personalBill(id) {
   const figures=simple && (!info.paid || !info.owed) ? '' : [['净垫付',info.paid],['应摊',info.owed],['已转出',info.sent],['已收到',info.received]]
     .filter(([,n])=>n!==0).map(([text,n])=>text+' '+money(n)).join(' · ');
   const one=pay.length===1 ? pay[0] : null;
-  const counterpart=one ? (one.from===id ? '建议付给 ' + person(one.to).name : '由 '+person(one.from).name+' 支付') : '';
+  const counterpart=one ? (one.from===id ? '建议付给 ' + receiptName(one.to) : '由 '+receiptName(one.from)+' 支付') : '';
   const guidance=info.net<0?'按全团余额合并结算，收款人可能与垫付人不同。已转过账请先核对，别重复付款。':'';
   const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(guidance?[guidance]:[]),...(figures?[figures]:[]),''];
   const lines=[], splitLabels=new Map();
@@ -1095,7 +1107,7 @@ function personalBill(id) {
     if(parts.length && diff) parts.push({label:'税费、小费和优惠分摊 '+money(diff)});
     const extra=e.mode==='weights' && e.shares[id]!=null?' · '+e.values[id]+' 份':'';
     const payer=paid?' · '+(paid<0?'已收退款 ':'已垫 ')+money(Math.abs(paid)):
-      ' · '+person(e.payer).name+(e.kind==='refund'?'收退款':'垫付');
+      ' · '+receiptName(e.payer)+(e.kind==='refund'?'收退款':'垫付');
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
     const split=!Object.hasOwn(e.shares,id) ? (credit?'仅代收':'仅垫付') : credit?'本人抵扣':e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
     const personal=credit?(split==='仅代收'?'仅代收':'本人抵扣 '+money(Math.abs(share))):'应摊 '+money(share);
@@ -1103,19 +1115,17 @@ function personalBill(id) {
     // Keep personal copies short. A private itemized or unequal receipt may
     // include purchases the recipient had no part in. Never add its total.
     const label=!paid && !credit && e.mode==='equal'?'整笔 '+money(e.amount)+'（'+split+'）':'';
-    if (label) {
-      if (!splitLabels.has(line)) splitLabels.set(line,new Set());
-      splitLabels.get(line).add(label);
-    }
+    if (!splitLabels.has(line)) splitLabels.set(line,new Set());
+    splitLabels.get(line).add(label);
     lines.push({line,label,parts});
-    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
+    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(receiptName(e.payer))}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
       ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
   for (const {line,label,parts} of lines) {
     const hint=label && splitLabels.get(line).size>1?' · '+label:'';
     statement.push(line+hint,...parts.map(part=>'  '+part.label));
   }
-  const payment=p=>person(p.from).name+' 支付给 '+person(p.to).name+' '+money(p.amount);
+  const payment=p=>receiptName(p.from)+' 支付给 '+receiptName(p.to)+' '+money(p.amount);
   const records=transfers.map(p=>p.date+' '+payment(p));
   if(records.length) statement.push('','已转账',...records);
   if(pay.length>1) statement.push('','待结算',...pay.map(payment));
@@ -1152,7 +1162,7 @@ async function copySettlement() {
   const t=trip();
   if (!await currentForCopy(t)) return;
   const plan=settlementPlan(t);
-  const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${person(p.from).name} 支付给 ${person(p.to).name} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
+  const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
   const text=lines.join('\n');
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
   catch{if(!profile)return;openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
@@ -1270,9 +1280,11 @@ $('#modal').addEventListener('close',()=>{
     // WebKit can still report the closed dialog as the active element.
     if (focusAfterClose && (!document.activeElement || document.activeElement===document.body ||
         document.activeElement===$('#modal'))) {
-      let target=$(focusAfterClose);
+      let target=$(focusAfterClose.selector);
       if ((!target || target.hidden) && $('#find-controls:not([hidden])')) {
-        target=$('.expense-row:not([hidden])') || $('#find-expenses');
+        target=focusAfterClose.nearby?.map(q=>$(q)).find(el=>el && !el.hidden) ||
+          $('.expense-row:not([hidden])') || $('#find-expenses');
+        target?.scrollIntoView({block:'nearest',behavior:'instant'});
       }
       (target || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
     }
