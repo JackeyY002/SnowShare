@@ -76,6 +76,27 @@ await run(async()=>{
     }
     await inspect(p);await p.context().close();
   }
+  const switching=await device('count1');
+  await switching.goto(url);await switching.waitForSelector('.journey');await ready(switching);
+  let unlock, started, reads=0;
+  const held=new Promise(done=>unlock=done), pending=new Promise(done=>started=done);
+  await switching.route('**/api/books',async route=>{
+    reads++;
+    if(reads!==1)return route.fallback();
+    const response=await route.fetch();started();await held;
+    await route.fulfill({response});
+  });
+  await click(switching,'.journey');await pending;
+  await switching.context().setExtraHTTPHeaders({});
+  await switching.evaluate(()=>{
+    for(let i=0;i<8;i++)document.dispatchEvent(new Event('visibilitychange'));
+  });
+  unlock();
+  await switching.waitForSelector('a[href^="/signin-with-chatgpt"]');
+  assert.equal(reads,2);
+  assert(!/雪季/.test(await switching.innerText('body')));
+  await inspect(switching);await switching.context().close();
+  console.log('PASS eight foreground events mid-read trigger one final account check and clear the old session');
   const editor=await device('editor');
   await editor.goto(link);await register(editor,'朋友');await click(editor,'#join-submit');
   await editor.waitForSelector('#expenses-region');await editor.reload();
