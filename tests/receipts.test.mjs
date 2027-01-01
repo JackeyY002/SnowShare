@@ -179,3 +179,53 @@ for (const drop of ['before','after']) {
     }
   });
 }
+
+// A native confirmation can remain open while a different member changes
+// the original record. The reviewed ID, and not just its amount, matters.
+for (const key of ['expenses','transfers']) for(const action of ['remove','replace','keepBoth','edit','identity','unrelated','recheckOffline']){
+  test(key+' verify the record again after duplicate decision: '+action,async t=>{
+    const {base,write,expense,payment,flags}=await setup(t);
+    const local=key==='expenses'?expense:payment;
+    const twin={...local,id:uid()};
+    const input={...base,[key]:[local]},intent={};
+    await write(trip=>trip[key].push(twin));
+    let prompts=0,intervened=false,offline=action==='recheckOffline';
+    const oldWindow=global.window,oldFetch=global.fetch;
+    t.after(()=>{global.window=oldWindow;});
+    global.window={confirm:()=>{prompts++;return action==='keepBoth';}};
+    global.fetch=async (path,opt)=>{
+      if(offline && prompts && opt.method==='GET')throw Error('simulated offline');
+      const reply=await oldFetch(path,opt);
+      if(!intervened && opt.headers['X-Snowshare-Write']){
+        intervened=true;
+        if(action==='identity')await request('books/'+base.id,'PATCH',{action:'identity',member:'p2',revision:2});
+        else if(!offline)await write(t=>{
+          if(action==='unrelated')t.name='补记后';
+          else if(action==='replace')t[key][0].id=uid();
+          else if(action==='edit'){
+            if(key==='expenses')t[key][0].title='已修正';
+            else t[key][0].amount=3900;
+          } else t[key]=[];
+        });
+      }
+      return reply;
+    };
+    if(action==='unrelated'){
+      const result=await saveTrip(base,input,intent);
+      assert.equal(result.name,'补记后');assert.deepEqual(result[key],[twin]);assert(intent.reviewed);
+    } else if(offline){
+      await assert.rejects(saveTrip(base,input,intent),/云端|联网/);
+      assert(!intent.reviewed);offline=false;const attempts=flags.attempts;
+      const result=await saveTrip(base,input,intent);
+      assert.deepEqual(result[key],[twin]);assert(intent.reviewed);assert.equal(flags.attempts,attempts);
+    } else {
+      await assert.rejects(saveTrip(base,input,intent),/已变|重新核对|已修改/);
+      assert(!intent.reviewed);
+      const latest=await readTrip(base.id);
+      assert(!latest[key].some(row=>row.id===local.id));
+      if(['remove','keepBoth'].includes(action))assert.deepEqual(latest[key],[]);
+      if(action==='identity')assert.equal(latest.me,'p2');
+    }
+    assert.equal(prompts,1);
+  });
+}

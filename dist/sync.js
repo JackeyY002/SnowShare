@@ -130,6 +130,24 @@ function verifyPeople(base,local,remote) {
   }
 }
 
+// A comparison can stay open while someone edits, cancels or replaces a row.
+// Check the same cloud ID and contents before discarding a user's input or
+// rebasing the choice to keep two. Never identify a receipt by amount alone.
+function checkCompared(base,remote,{field,row,input}) {
+  if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+  verifyPeople(base,input,remote);
+  if (!same(row,remote[field].find(r=>r.id===row.id))) {
+    throw new Error('核对期间原记录已变更或撤销。本次未记入，请核对最新账目。');
+  }
+}
+
+async function reviewExisting(base,intent) {
+  const fresh=await readTrip(base.id);
+  checkCompared(base,fresh,intent.comparison);
+  intent.reviewed=true;
+  return fresh;
+}
+
 // Each dialog owns one operation, including its retries. Never persist the draft.
 // Only an explicit conflict or a receipt lookup can make replay safe.
 export async function saveTrip(original, draft, intent={}) {
@@ -153,6 +171,9 @@ export async function saveTrip(original, draft, intent={}) {
       throw new Error('已无法核对上次回执。请关闭窗口查看最新记录，未重新提交。');
     }
     ({base,data}=sent);
+  } else if (intent.comparison) {
+    if (!same(input,intent.comparison.input)) intent.comparison=null;
+    else if (!intent.comparison.keep) return reviewExisting(original,intent);
   }
   for (let tries=0; tries<4; tries++) {
     intent.pending={base,data,input};
@@ -174,21 +195,26 @@ export async function saveTrip(original, draft, intent={}) {
     const {trip:remote,applied}=await snapshot(base.id,writeId);
     if (applied) { intent.reviewed=true; return remote; }
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+    if (intent.comparison) checkCompared(original,remote,intent.comparison);
     verifySuggestion(remote,intent.suggestion);
     verifyPeople(base,data,remote);
-    const {merged, conflicts, ambiguous, duplicates, repeatedExpenses, otherPaymentDate}=mergeTrip(
+    const {merged, conflicts, ambiguous, duplicates, repeatedExpenses, otherPaymentDate, counterpart}=mergeTrip(
       sharedData(base),data,sharedData(remote));
     if (conflicts.length) {
-      if (ambiguous || conflicts.length!==1 || duplicates.length+repeatedExpenses.length!==1) {
+      if (!counterpart || ambiguous || conflicts.length!==1 || duplicates.length+repeatedExpenses.length!==1) {
         throw new Error('同一笔内容有其他修改，未覆盖云端。请保留输入并关闭窗口，核对后再修改。');
       }
       const row=duplicates[0] || repeatedExpenses[0];
       const kind=duplicates.length?'转账':'支出';
       const dates=otherPaymentDate?'日期为 '+otherPaymentDate+' 和 '+row.date+'。':'';
-      if (!window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。')) {
-        const field=duplicates.length?'transfers':'expenses';
+      const field=duplicates.length?'transfers':'expenses';
+      const keep=window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。');
+      if (!keep) {
         merged[field]=merged[field].filter(item=>item.id!==row.id);
+        if (!same(merged,sharedData(remote))) throw new Error('还有其他更改，请先核对最新账目。');
       }
+      intent.comparison={field,row:counterpart,keep,input};
+      if (!keep) return reviewExisting(original,intent);
     }
     if (same(merged,sharedData(remote))) { intent.reviewed=true; return remote; }
     base=remote;
