@@ -597,11 +597,15 @@ function enterJourney(id,replace=false) {
   uncertain=missed.has(id);
   setPage('overview');
   refresh();
+  pageChange++;
+  checkFirstEntries();
+}
 
-  // Let a friend see the first receipt and a quick correction without
-  // making idle polling more frequent. These reads must never queue.
-  const visit=++pageChange, start=performance.now();
-  if (!trip()?.sync?.shared || start<nextWelcomeCheck) return;
+// Both opening an invitation and sending one can start the first exchange.
+// These optional reads never queue or accelerate ordinary idle polling.
+function checkFirstEntries() {
+  const visit=pageChange, id=viewId, start=performance.now();
+  if (!id || !trip()?.sync?.shared || start<nextWelcomeCheck) return;
   nextWelcomeCheck=start+30000;
   for (const delay of [2500,5500]) setTimeout(()=>{
     const now=performance.now();
@@ -1375,6 +1379,7 @@ $('#modal').addEventListener('click',event=>{
 $('#modal').addEventListener('close',()=>{
   if (!$('#modal').open) {
     returnToEditor=null;edited=false;intent={};expenseDraft=null;
+    if ($('#invite-link')) checkFirstEntries();
     $('#modal').replaceChildren();
     // WebKit can still report the closed dialog as the active element.
     if (focusAfterClose && (!document.activeElement || document.activeElement===document.body ||
