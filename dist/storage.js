@@ -1,32 +1,12 @@
 import { demoState, uid, validateState } from './ledger.js';
 
-export const STORAGE_KEY = 'snowshare-ledger-v1';
+const STORAGE_KEY = 'snowshare-ledger-v1';
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 
 export function serialize(state) {
   const json = JSON.stringify(validateState(state));
   if (new Blob([json]).size > MAX_BACKUP_BYTES) {
     throw new Error('账本超过 24 MB，请先导出备份，再整理已结清的行程。');
-  }
-  return json;
-}
-
-// Return the new snapshot only after the browser has accepted it.
-export function persist(next, previous) {
-  const json = serialize(next);
-  let snapshot;
-  try {
-    snapshot = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    throw new Error('尚未保存。请允许本网站使用本机存储，再重试。');
-  }
-  if (snapshot !== previous) {
-    throw new Error('另一页已更新账本。这次修改未保存，请先保留输入内容，关闭弹窗后核对最新记录。');
-  }
-  try {
-    localStorage.setItem(STORAGE_KEY, json);
-  } catch {
-    throw new Error('保存失败，原账本未改变。请释放浏览器空间或允许本地存储，再重试。');
   }
   return json;
 }
@@ -66,3 +46,33 @@ export function planImport(current, parsed, recovery) {
   serialize(next);
   return { next, pristine, keepCount: keep.length };
 }
+
+// Only the explicit upgrade flow touches v1 browser data. No new records are written here.
+export function hasLegacy() {
+  try { return localStorage.getItem(STORAGE_KEY)!==null; } catch { return false; }
+}
+export function legacySnapshot() {
+  const raw=localStorage.getItem(STORAGE_KEY);
+  let data;
+  try { data=validateState(JSON.parse(raw)); }
+  catch { throw new Error('旧账本无法读取，原始数据已保留。请先下载原始备份。'); }
+  const rooms=new Map();
+  for (const t of data.trips) {
+    const room=t.sync?.room;
+    if (room && /^[a-f0-9-]{36}$/.test(room)) {
+      const name='snowshare-invite-v1:'+room;
+      const saved=localStorage.getItem(name);
+      if (saved) rooms.set(room,saved);
+    }
+  }
+  return {data,rooms,clear() {
+    if (localStorage.getItem(STORAGE_KEY)!==raw) throw new Error('另一页修改了旧账，已保留浏览器原件，请再次核对。');
+    for (const [room,saved] of rooms) {
+      const key='snowshare-invite-v1:'+room;
+      if (localStorage.getItem(key)!==saved) throw new Error('旧邀请已更改，原件已保留。');
+    }
+    for (const room of rooms.keys()) localStorage.removeItem('snowshare-invite-v1:'+room);
+    localStorage.removeItem(STORAGE_KEY);
+  }};
+}
+export function legacyRaw() { return localStorage.getItem(STORAGE_KEY); }

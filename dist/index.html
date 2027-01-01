@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content, viewport-fit=cover">
   <meta name="theme-color" content="#f4f8ff">
-  <meta name="description" content="和朋友一起滑雪、一起分账。填上名字和金额，雪伴帮你算清谁该转给谁。">
+  <meta name="description" content="和朋友一起滑雪、一起分账。登录雪伴，换个设备也能接着记账。">
   <title>雪伴 SnowShare · 一起分账</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
@@ -17,6 +17,7 @@
 <body>
   <a class="skip-link" href="#main">跳转到主要内容</a>
   <div id="app"></div>
+  <div id="progress" role="status" hidden>正在连接云端…</div>
   <dialog id="modal" aria-labelledby="modal-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <input id="import-file" type="file" accept="application/json,.json" hidden>

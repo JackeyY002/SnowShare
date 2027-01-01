@@ -9,7 +9,7 @@ export async function respond(request, db, assets) {
     if (!asset) return new Response('Not found', { status: 404 });
     return new Response(request.method === 'HEAD' ? null : asset.content, { headers: {
       'Content-Type': asset.type + '; charset=utf-8',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'",

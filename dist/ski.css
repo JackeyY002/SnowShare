@@ -190,3 +190,47 @@ footer button .icon {width:16px;height:16px}
   .welcome {padding-block:10px}
   .welcome .brand,.welcome .alps {display:none}
 }
+
+/* Account entry and cloud controls */
+a.button,a.text-button {text-decoration:none}
+a:focus-visible {outline:3px solid #8fbaff;outline-offset:3px}
+.auth {padding-top:clamp(20px,6vh,76px)}
+.auth .welcome-body {padding-top:22px}
+.auth .welcome-body p,.privacy p {color:var(--muted);line-height:1.65}
+.auth .welcome-body .button {width:100%;min-height:50px;margin-top:20px;font-size:1rem}
+.auth .welcome-body .field {margin-top:20px}
+.auth .welcome-body input {min-height:48px}
+.under-form {display:flex;gap:5px;justify-content:center;align-items:center;margin-top:12px;color:var(--muted);font-size:.9375rem}
+.auth-meta {margin:20px auto 0;text-align:center;color:var(--muted);font-size:.875rem}
+.auth footer {padding-top:8px}
+.account-bar {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:26px}
+.home .account-bar .brand {margin:0;flex:none}
+.profile-button {display:flex;min-width:0;align-items:center;gap:8px;min-height:44px;max-width:45%;color:var(--navy);font-size:.9375rem}
+.profile-button>span:last-child {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.profile-badge {width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;background:#dae9ff;border-radius:50%;font-weight:650;color:#174fae}
+.legacy {position:relative;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;padding:5px 14px;background:#e4efff;border-radius:14px;gap:6px}
+.privacy {margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+.privacy h3 {font-size:1rem;margin:0 0 6px}
+.privacy p {font-size:.9375rem}
+.privacy button {margin:10px 12px 0 0}
+.danger {color:var(--red)}
+.modal-foot .logout {margin-right:auto}
+.journey-about .journey-sync {color:var(--blue)}
+#join-form {display:grid;gap:10px;margin-top:12px}
+#join-form .button,.pick-people button {min-height:46px}
+#progress {position:fixed;left:50%;transform:translateX(-50%);padding:8px 18px;border-radius:28px;top:max(12px,env(safe-area-inset-top));background:var(--navy);color:white;z-index:50;font-size:.9375rem}
+body[aria-busy=true] :is(#app,dialog) {pointer-events:none}
+body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;margin-left:12px;width:13px;height:13px;border:2px solid #b5cff8;border-top-color:var(--blue);border-radius:50%;animation:working .8s infinite linear;animation-delay:180ms;opacity:0}
+@keyframes working {from{opacity:1;transform:rotate(0)}to{opacity:1;transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce) {body[aria-busy=true] .modal-head h2::after {animation:none;opacity:1}}
+@media(max-width:390px) {
+  footer {gap:6px 15px;flex-wrap:wrap}
+  footer span {flex-basis:100%;text-align:center}
+  .account-bar .brand span {font-size:.9375rem}
+  .account-bar {gap:10px;margin-bottom:18px}
+  .legacy {padding-inline:10px;font-size:.875rem}
+}
+@media(max-height:560px) {
+  .auth .brand {display:flex;margin-bottom:12px}
+  .auth .welcome-body {padding-block:18px}
+}

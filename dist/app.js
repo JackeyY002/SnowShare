@@ -1,10 +1,11 @@
 import { BUILD_VERSION } from './version.js';
 import { openEntry } from './entry.js';
-import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate, validateState, demoState } from './ledger.js';
+import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
-import { STORAGE_KEY, persist, planImport, readBackup, exportBackup } from './storage.js';
+import { hasLegacy, legacyRaw, planImport, readBackup, exportBackup } from './storage.js';
 import { nicknameKey, same } from './shared.js';
-import { setupSharing } from './sync.js';
+import { request, forgetAccount, readTrip, listTrips, createTrip, saveTrip, changeTrip, invitePattern } from './sync.js';
+import { migrate } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
@@ -24,26 +25,11 @@ const paths = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#117451'],['#efe7ff','#6542aa'],['#ffdfeb','#ae375e'],['#dcf5f9','#147084']];
 const emptyBook = () => ({version:1,active:null,trips:[]});
-function readLocal(raw) {
-  if (raw === null) return emptyBook();
-  const data=validateState(JSON.parse(raw));
-  // The old app shipped an untouched example. Never hide an edited copy.
-  return data.trips.length===1 && data.trips[0].demo && JSON.stringify(data)===JSON.stringify(demoState())
-    ? emptyBook() : data;
-}
-
-let rawSnapshot = null, storageWarning = '', corruptRaw = null;
-let state;
-try {
-  rawSnapshot = localStorage.getItem(STORAGE_KEY);
-  state = readLocal(rawSnapshot);
-} catch (error) {
-  state = emptyBook();
-  if (rawSnapshot !== null) { corruptRaw = rawSnapshot; storageWarning = '原有账本读取失败，已保留原始数据。请在“数据备份”中下载原始备份后，再导入有效账本。'; }
-  else storageWarning = '浏览器未允许本地保存，请先允许本网站使用本机存储。';
-}
-let page = 'overview', expenseDraft = null, toastTimer;
-let viewId = history.state?.journey || null;
+let state=emptyBook(), profile=null, pendingInvite=null;
+let page='overview', expenseDraft=null, toastTimer, viewId=null;
+let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
+let hasOld=false, screen='loading', message='';
+const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
 const person = id => trip().members.find(m => m.id === id);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -64,38 +50,47 @@ function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
-function commit(mutator, { recovery = false, fromSync = false, silent = false, editing } = {}) {
-  if (corruptRaw !== null && !recovery) throw new Error('请先下载原始备份，并导入有效账本，以免覆盖原有数据。');
-  let base=state, snapshot=rawSnapshot;
-  if (editing) {
-    // Another tab may have worked on a different trip while this form was open.
-    // Use its newer snapshot only if the whole trip being edited is unchanged.
-    const raw=localStorage.getItem(STORAGE_KEY);
-    if (raw!==snapshot && raw) {
-      const fresh=readLocal(raw);
-      if (same(editing,fresh.trips.find(t=>t.id===editing.id))) {
-        base=fresh;
-        snapshot=raw;
-      }
-    }
+function showFailure(err) {
+  if (err.status===401) return;
+  if ($('#modal').open) formError(err);
+  else if ($('#account-error')) {
+    $('#account-error').textContent=err.message;
+    $('#account-error').hidden=false;
+  } else notify(err.message);
+}
+async function work(action) {
+  if (saving) return;
+  saving=true;
+  epoch++;
+  document.body.setAttribute('aria-busy','true');
+  const form=document.querySelector('#modal[open] form, #account-form');
+  if (form) form.inert=true;
+  const delay=setTimeout(()=>{ $('#progress').hidden=false; },250);
+  try { await action(); }
+  catch(err) { showFailure(err); }
+  finally {
+    if(form?.isConnected)form.inert=false;
+    saving=false;
+    document.body.removeAttribute('aria-busy');
+    clearTimeout(delay);
+    $('#progress').hidden=true;
+    if (!$('#modal').open && screen==='ready') refresh();
   }
-  const next = structuredClone(base);
+}
+function applyTrip(t) {
+  const index=state.trips.findIndex(item=>item.id===t.id);
+  if(index<0) state.trips.push(t);
+  else state.trips[index]=t;
+  state.active=t.id;
+  uncertain=false;
+  render();
+}
+async function updateTrip(mutator) {
+  const current=trip(), next=structuredClone(current);
   mutator(next);
-  rawSnapshot = persist(next, snapshot);
-  storageWarning = '';
-  corruptRaw = null;
-  state = next;
-  if (!silent) render();
-  if(!fromSync) sharing.queue();
+  const updated = await saveTrip(current,next);
+  applyTrip(updated);
 }
-function updateTrip(mutator) {
-  const editing=trip();
-  commit(s=>{
-    s.active=editing.id;
-    mutator(s.trips.find(t=>t.id===editing.id));
-  },{editing});
-}
-
 // The illustration stays outside the controls and works offline.
 function alpineScene() {
   const tree = (x,y,size) => `<g transform="translate(${x} ${y}) scale(${size})"><path d="M0-68 -10-45 -6-46 -15-27 -9-29 -20-6 -3-9 -3 0 3 0 3-9 20-6 9-29 15-27 6-46 10-45Z"/></g>`;
@@ -135,19 +130,25 @@ function brand() {
   return `<span class="brand"><img src="./favicon.svg" width="34" height="34" alt="">雪伴<span>SnowShare</span></span>`;
 }
 function notices() {
-  return `${storageWarning ? `<div class="storage-warning" role="alert">${esc(storageWarning)} <button class="text-button" data-action="backup">数据备份</button></div>` : ''}
-    <div id="sync-warning" class="storage-warning" hidden role="alert"><span></span> <button class="text-button" data-action="share">查看同步</button></div>`;
+  const warning=offline ? '已离线，保留此页并联网后再保存。' : uncertain ? '云端暂时无法核对，当前内容可能不是最新的。' : '';
+  return '<div class="storage-warning" id="sync-warning" role="status" '+(warning?'':'hidden')+'>'+warning+'</div>';
 }
 function footer() {
-  return `<footer><button data-action="backup">${icon('download')}数据备份</button><span aria-label="应用构建版本">v${esc(BUILD_VERSION.label)}</span></footer>`;
+  return `<footer><button data-action="backup">${icon('download')}数据备份</button><button data-action="account">我的账号</button>
+    <span aria-label="应用构建版本">v${esc(BUILD_VERSION.label)}</span></footer>`;
+}
+function cloudStatus() {
+  if (offline) return '已离线';
+  if (uncertain) return '待核对';
+  return '已存云端';
 }
 function journeyCard(t, index) {
   const amount=money(total(t),t.currency);
   const net=balances(t)[t.me].net;
-  const needsName=t.sync?.chosen || t.sync?.needsIdentity;
-  const status=needsName ? '核对身份' : !t.expenses.length && !t.transfers.length ? '暂无支出'
-    : !net ? '已结清' : `我${net>0?'待收':'待付'} ${money(Math.abs(net),t.currency)}`;
-  const tone=needsName || !net ? '' : net>0?'positive':'negative';
+  const settled = !net && !Object.values(balances(t)).some(b=>b.net);
+  const status=!t.expenses.length && !t.transfers.length ? '暂无支出'
+    : !net ? (settled?'全员已结清':'我已结清') : `我${net>0?'待收':'待付'} ${money(Math.abs(net),t.currency)}`;
+  const tone=!net ? '' : net>0?'positive':'negative';
   return `<button class="journey" data-trip="${t.id}">
     <svg class="summit summit-${index%4}" viewBox="0 0 60 60" aria-hidden="true">
       <circle cx="42" cy="17" r="7" fill="#ffbd53"/>
@@ -157,7 +158,7 @@ function journeyCard(t, index) {
     </svg>
     <span class="journey-about"><strong>${esc(t.name)}</strong>
       <small>${t.members.length} 人 · 总支出 ${amount}</small>
-      ${t.sync?`<small class="journey-sync" data-journey-status="${t.id}"></small>`:''}
+      ${t.sync.shared?'<small class="journey-sync">共同记账</small>':''}
     </span>
     <span class="journey-balance ${tone}">${status}</span>${icon('chevron')}
   </button>`;
@@ -169,11 +170,13 @@ function journeys() {
     <div class="journey-list">${[...state.trips].reverse().map(journeyCard).join('')}</div>`
     : `<div class="new-book">${alpineScene()}
         <div class="welcome-body"><h1>我的旅程</h1>
-          <p class="hint">创建第一趟旅程，和朋友一起分账。</p>${create}</div>
+          <p class="hint">旅程保存在你的账号里，登录后可在其他设备继续记账。</p>${create}</div>
       </div>`;
   return `<main id="main" class="home${state.trips.length?'':' first-trip'}">
-    ${brand()}
-    ${storageWarning?notices():''}
+    <header class="account-bar">${brand()}<button data-action="account" class="profile-button">
+      <span class="profile-badge">${esc(Array.from(profile.nickname)[0])}</span><span>${esc(profile.nickname)}</span></button></header>
+    ${notices()}
+    ${hasOld?`<aside class="legacy">发现旧版账本<button class="text-button" data-action="migrate">迁移到云端</button></aside>`:''}
     <section id="journeys">${list}</section>
     ${footer()}</main>`;
 }
@@ -182,13 +185,13 @@ function ledgerHeader(t) {
   const names=[person(t.me),...t.members.filter(m=>m.id!==t.me)].map(m=>`<span class="member-tag">${esc(m.name)}${m.id===t.me?'（我）':''}</span>`).join('');
   return `<header class="bar">
       <button class="ledger-switch" data-action="books">${icon('chevron')}我的旅程</button>
-      <button class="button invite" data-action="share">${icon('invite')}邀请</button>
+      <button class="button invite" data-action="share">${icon('invite')}${t.sync.owner?'邀请':'共享'}</button>
     </header>
     ${notices()}
     <section class="hero">
       <div class="hero-main">
         <button class="book-title" data-action="edit-trip" aria-label="编辑旅程名称"><span>${esc(t.name)}</span>${icon('edit')}</button>
-        ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${esc(sharing.status(t))}</span></button>`:''}
+        ${t.sync?`<button class="sync" data-action="share"><span data-sync-state>${cloudStatus()}</span></button>`:''}
       </div>
       <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
         <span class="member-tags">${names}</span>
@@ -211,7 +214,7 @@ function expenses(t) {
     const named = e.title!=='支出';
     const summary = e.kind==='refund' ? `${who}${verb}` : `由${who}${verb}`;
     const personal = Object.hasOwn(e.shares,t.me) ? `我摊 ${money(signed(e,e.shares[t.me]))}` : '我未参与';
-    const split = n<t.members.length || e.mode!=='equal' ? `${n} 人 · ${personal}` : people;
+    const split = n===1 && e.mode==='equal' && t.members.length>1 && Object.hasOwn(e.shares,t.me) ? '仅你分摊 · 可修改' : n<t.members.length || e.mode!=='equal' ? `${n} 人 · ${personal}` : people;
     const date = last===e.date ? '' : `<h3 class="day">${e.date===dateToday?'今天':(e.date.slice(0,4)===dateToday.slice(0,4)?shortDate(e.date):e.date.replaceAll('-','.'))}</h3>`;
     last=e.date;
     return `${date}<button class="expense-row" data-edit-expense="${e.id}">
@@ -257,29 +260,11 @@ function settlements(t) {
 }
 
 function render() {
+  if (screen!=='ready') { renderAccount(); return; }
   const t = trip();
   if (!viewId || !t) {
     viewId=null;
     $('#app').innerHTML=journeys();
-    sharing.paintStatus();
-    return;
-  }
-  if (t.sync?.chosen) {
-    $('#app').innerHTML=`<main id="main" class="welcome">${brand()}
-      <section class="sheet pick-again"><h1>核对账本</h1><p class="hint">正在核对之前的记录和新名单。</p>
-      <small data-sync-state></small>${notices()}
-      <button class="text-button" data-action="books">我的旅程</button></section>${footer()}</main>`;
-    sharing.paintStatus();
-    return;
-  }
-  if (t.sync?.needsIdentity) {
-    $('#app').innerHTML=`<main id="main" class="welcome">${brand()}${notices()}
-      <section class="sheet pick-again"><h1>你是哪一位？</h1>
-      <p class="hint">成员名单有变化，重新选一下自己的名字。</p>
-      <div class="pick-people">${t.members.map(m=>`<button data-identity="${m.id}">${esc(m.name)}</button>`).join('')}</div>
-      <button class="text-button" data-action="books">我的旅程</button>
-      </section>${footer()}</main>`;
-    sharing.paintStatus();
     return;
   }
   const costs = page==='overview';
@@ -295,7 +280,7 @@ function render() {
     </div>
     ${footer()}
   </main>`;
-  sharing.paintStatus();
+
 }
 function setPage(next) {
   page=next;
@@ -305,7 +290,7 @@ function setPage(next) {
 
 function openModal(title, subtitle, body, footer = '') {
   const modal = $('#modal');
-  modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
+  modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   if (!modal.open) modal.showModal();
   modal.scrollTop=0;
 }
@@ -316,8 +301,8 @@ function expenseModal(id) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
   expenseDraft=openEntry({
     t, existing, openModal, esc, avatar, money, today,
-    onSave(expense) {
-      updateTrip(current=>{
+    async onSave(expense) {
+      await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
         if(index<0) current.expenses.push(expense);
         else current.expenses[index]=expense;
@@ -328,36 +313,27 @@ function expenseModal(id) {
   });
 }
 
-// Each tab owns its place in the app. A new visit starts at My trips, while a reload
-// or browser Back restores the current screen. Invite credentials never go in this state.
-function enterJourney(id, replace=false) {
-  const fromHome=!viewId && !replace;
-  history[replace?'replaceState':'pushState']({journey:id,fromHome},'',location.pathname+location.search);
-  viewId=id;
+// Only navigation depth is written to browser history, never ledger or invite data.
+function enterJourney(id,replace=false) {
+  if (!replace && !viewId) history.pushState({inside:true},'',location.pathname);
+  state.active=viewId=id;
   setPage('overview');
-  sharing.queue();
 }
-
 function books() {
-  if (history.state?.fromHome && history.length>1) { history.back(); return; }
-  history.replaceState(null,'',location.pathname+location.search);
+  if (history.state?.inside) history.back();
   viewId=null;
   setPage('overview');
-  sharing.queue();
 }
-
-window.addEventListener('popstate',event=>{
+window.addEventListener('popstate',()=>{
   if (location.hash.startsWith('#join=')) return;
+  if (saving) return;
   if ($('#modal').open) closeModal();
-  viewId=event.state?.journey || null;
+  viewId=null;
   setPage('overview');
-  sharing.queue();
 });
 
 function nameForm() {
-  const latest=state.trips.find(t=>t.id===state.active);
-  const nickname=latest && !latest.sync?.needsIdentity && !latest.sync?.chosen ?
-    latest.members.find(m=>m.id===latest.me)?.name : '';
+  const nickname=profile.nickname;
   return `<form id="trip-form" autocomplete="off">
     <div class="field">
       <label for="trip-name">旅程名称</label>
@@ -432,10 +408,11 @@ function setupNames() {
     input.setRangeText(text.replace(/[\n\r\t]+/g,'，'),input.selectionStart,input.selectionEnd,'end');
     addNames();
   };
+  const pending={id:uid(),ids:[],day:today()};
   $('#trip-form').onsubmit=event=>{
     event.preventDefault();
-    try {createBook([...names,...splitNamesInput(input.value)]);}
-    catch(error){formError(error);}
+    event.stopPropagation();
+    work(()=>createBook([...names,...splitNamesInput(input.value)],pending));
   };
   draw();
 }
@@ -451,7 +428,7 @@ function namesError(names) {
   }
 }
 
-function createBook(others) {
+async function createBook(others,{id,ids,day}) {
   const name=$('#trip-name').value.trim(), me=$('#my-name').value.trim();
   if (!name) throw new Error('请填写旅程名称。');
   if (!me) throw new Error('请填写你的昵称。');
@@ -459,12 +436,9 @@ function createBook(others) {
   const issue=namesError(names);
   if (issue) throw new Error(issue);
   if (state.trips.length>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
-  const members=names.map(name=>({id:uid(),name})), id=uid();
-  const day=today();
-  commit(s=>{
-    s.trips.push({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
-    s.active=id;
-  });
+  const members=names.map((name,i)=>({id:ids[i]??=uid(),name}));
+  const created=await createTrip({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
+  applyTrip(created);
   closeModal();
   enterJourney(id);
 }
@@ -479,14 +453,14 @@ function tripModal(edit=false) {
   }
   const t=trip();
   openModal('旅程名称','',`<form id="rename-trip-form"><input aria-label="旅程名称" id="trip-name" maxlength="80" required value="${esc(t.name)}"></form>`,
-    `${!t.sync && state.trips.length>1?'<button class="delete-button" data-action="delete-trip">删除旅程</button>':''}
+    `${t.sync.owner && !t.sync.shared?'<button class="delete-button" data-action="delete-trip">删除旅程</button>':''}
      <button class="button primary" type="submit" form="rename-trip-form">保存</button>`);
   $('#trip-name').select();
 }
 function manageMembers() {
   const t=trip();
   const rows=t.members.map(m=>{
-    const used=t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
+    const used=t.sync.claimed.includes(m.id) || t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
       || t.transfers.some(p=>p.from===m.id || p.to===m.id)
       || t.groups?.some(g=>g.people.includes(m.id));
     return `<div class="member-row">${avatar(m.id)}
@@ -496,7 +470,7 @@ function manageMembers() {
     </div>`;
   }).join('');
   openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
-    ${t.members.map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
+    ${t.members.filter(m=>m.id===t.me||!t.sync.claimed.includes(m.id)).map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
     </select></div>
     <form id="add-member-form" class="add-member">
       <input id="member-name" name="name" aria-label="新成员名字" maxlength="24" placeholder="新成员名字" required>
@@ -510,7 +484,8 @@ function renameMember(id) {
 }
 function confirmModal(title, content, action, extra = '') {
   openModal(title,'',`<div class="confirm-copy">${content}</div>${extra}`,`<button class="button" data-action="close-modal">取消</button><button id="confirm-button" class="button primary">确认</button>`);
-  $('#confirm-button').addEventListener('click',()=>{try{action();closeModal();}catch(error){formError(error);}});
+  const button=$('#confirm-button');
+  button.onclick=()=>work(async()=>{await action();if(button.isConnected)closeModal();});
 }
 function confirmSettlement(index) {
   const t=trip(), p=settlementPlan(t)[index];
@@ -519,14 +494,28 @@ function confirmSettlement(index) {
   const parties = p ? `<strong>${esc(person(p.from).name)}</strong> 支付给 <strong>${esc(person(p.to).name)}</strong>，待付 ${money(p.amount)}。可分次记录。`
     : `<div class="field-row"><div class="field"><label for="paid-by">付款人</label><select id="paid-by">${options(t.me)}</select></div>
       <div class="field"><label for="paid-to">收款人</label><select id="paid-to">${options(t.members.find(m=>m.id!==t.me)?.id)}</select></div></div>`;
-  confirmModal(p?'确认已转账':'补记转账',parties,()=>{
+  const transferId=uid();
+  confirmModal(p?'确认已转账':'补记转账',parties,async()=>{
     const amount=toCents($('#transfer-amount').value, 1_000_000_000_000);
     const from=p?.from || $('#paid-by').value, to=p?.to || $('#paid-to').value;
     const date=today();
     if(!validDate(date)) throw new Error('请填写转账日期。');
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
-    updateTrip(current=>current.transfers.push({from,to,amount,id:uid(),date}));
+    if (p) {
+      const latest=await readTrip(t.id);
+      if (latest.sync.revision!==t.sync.revision) {
+        if (latest.transfers.some(item=>item.id===transferId)) {
+          applyTrip(latest);
+          notify('已确认这笔转账');
+          return;
+        }
+        if (!same(settlementPlan(latest),settlementPlan(t))) {
+          throw new Error('待付款已变化，未重复记账。请关闭窗口核对最新余额。');
+        }
+      }
+    }
+    await updateTrip(current=>current.transfers.push({from,to,amount,id:transferId,date}));
     notify('转账已记录，余额已更新');
   },`<div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
     <small>只记录已完成的转账，不会扣款。</small>`);
@@ -546,29 +535,23 @@ function exportCSV() {
   download(`${t.name.replace(/[\\/:*?"<>|]/g,'-')}-费用明细.csv`,'\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');notify('费用与转账明细已导出');
 }
 function backupModal() {
-  const hasData=!!trip();
   openModal('数据备份','',`<div class="backup-options">
-    ${corruptRaw!==null?`<button class="backup-option" data-action="export-raw">${icon('download')}下载原始账本</button>`:''}
-    ${hasData?`<button class="backup-option" data-action="export-json">${icon('download')}备份所有账本 · JSON</button>
-      ${viewId?`<button class="backup-option" data-action="export-csv">${icon('file')}导出当前明细 · CSV</button>`:''}`:''}
-    <button class="backup-option" data-action="import-json">${icon('upload')}导入账本 · JSON</button>
-  </div>
-  <p class="hint">${corruptRaw!==null?'请先下载原始账本。导入备份会替换损坏的数据。':'导入会生成本机副本。备份不包含邀请链接或管理权限。'}</p>`);
+    ${state.trips.length?`<button class="backup-option" data-action="export-json">下载全部旅程 · JSON</button>
+      ${viewId?`<button class="backup-option" data-action="export-csv">下载当前明细 · CSV</button>`:''}`:''}
+    <button class="backup-option" data-action="import-json">从 JSON 导入云端</button>
+    ${hasOld?'<button class="backup-option" data-action="migrate">迁移旧版账本</button>':''}
+  </div><p class="hint">导入会新增一份仅你可见的旅程。主动下载的文件包含账目，请妥善保管。</p>`);
 }
 
 async function importJSON(file) {
-  const parsed = await readBackup(file);
-  const recovery = corruptRaw !== null;
-  const { next, pristine, keepCount } = planImport(state, parsed, recovery);
-  const detail = recovery ? '会替换原始损坏数据，请确认已下载原始备份。'
-    : (pristine || !keepCount) ? '将打开备份时选中的账本。' : '现有 ' + keepCount + ' 个账本会保留，新账本另存为副本。';
-  const summary = parsed.trips.reduce((sum, t) => sum + t.expenses.length, 0);
-  confirmModal(recovery ? '从备份恢复账本' : '导入账本副本',
-    '将导入 <strong>' + parsed.trips.length + '</strong> 个账本、<strong>' + summary + '</strong> 笔费用。' + detail, () => {
-      commit(s => Object.assign(s, next), { recovery });
-      enterJourney(state.active);
-      notify('已导入备份');
-    });
+  const parsed=await readBackup(file);
+  const {next,keepCount}=planImport(state,parsed,false);
+  const copies=next.trips.slice(keepCount);
+  confirmModal('导入云端','将 '+copies.length+' 趟旅程另存到「'+esc(profile.nickname)+'」的账号。原有旅程不会被覆盖。',async()=>{
+    for (const copy of copies) applyTrip(await createTrip(copy));
+    enterJourney(next.active);
+    notify('旅程已导入云端');
+  });
 }
 
 function personalBill(id) {
@@ -583,7 +566,7 @@ function personalBill(id) {
     .filter(([,n])=>n!==0).map(([text,n])=>text+' '+money(n)).join(' · ');
   const one=pay.length===1 ? pay[0] : null;
   const counterpart=one ? (one.from===id ? '收款人 ' + person(one.to).name : '付款人 ' + person(one.from).name) : '';
-  const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(figures?[figures]:[]),''];
+  const statement=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(figures?[figures]:[]),''];
   const detail=activity.map(e=>{
     const share=signed(e,e.shares[id] || 0), paid=e.payer===id?signed(e):0;
     const parts=(e.mode==='items'?e.items:[]).filter(line=>line.people.includes(id)).map(line=>{
@@ -608,7 +591,7 @@ function personalBill(id) {
   openModal(esc(m.name)+'的账单',esc(t.name)+' · '+esc(t.currency),
     `<div class="personal-summary"><strong>${result}</strong>${one?`<p>${esc(counterpart)}</p>`:pay.map(p=>`<p>${esc(payment(p))}</p>`).join('')}
       ${figures?`<p class="bill-totals">${esc(figures)}</p>`:''}
-      ${t.sync?`<small data-sync-state>${esc(sharing.status(t))}</small>`:''}</div>
+      ${t.sync?`<small data-sync-state>${cloudStatus()}</small>`:''}</div>
     <h3 class="bill-title">费用明细 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
     ${records.length?`<h3 class="bill-title">转账记录</h3>${records.map(line=>`<p>${esc(line)}</p>`).join('')}`:''}`,
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
@@ -621,7 +604,7 @@ function personalBill(id) {
 
 async function copySettlement() {
   const t=trip(), plan=settlementPlan(t);
-  const lines=[`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${person(p.from).name} 支付给 ${person(p.to).name} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
+  const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${person(p.from).name} 支付给 ${person(p.to).name} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
   const text=lines.join('\n');
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
   catch{openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
@@ -633,21 +616,25 @@ const actions={
   'edit-trip':()=>tripModal(true),
   'add-expense':()=>expenseModal(),
   'manage-members':manageMembers,
-  share:()=>sharing.manage(),
+  share:manageSharing,
+  account:accountModal,
+  migrate:migrationModal,
+  retry:()=>work(boot),
+  'refresh-account':()=>location.reload(),
+  'delete-account':deleteAccount,
   transfer:()=>confirmSettlement(),
   'close-modal':closeModal,
   'delete-trip':()=>{
     const t=trip();
-    if(t.sync || state.trips.length < 2) return;
-    confirmModal('删除旅程',`将永久删除「${esc(t.name)}」及其账目。`,()=>{
-      commit(s=>{s.trips=s.trips.filter(x=>x.id!==t.id);s.active=s.trips[0].id;});
-      books();
-      notify('旅程已删除');
+    if (!t.sync.owner || t.sync.shared) return;
+    confirmModal('删除旅程',`将从云端永久删除「${esc(t.name)}」及其账目，所有设备都会移除这趟旅程。`,async()=>{
+      await request('books/'+t.id,'DELETE',{revision:t.sync.revision});
+      removeJourney(t.id);
     });
   },
   'export-json':exportJSON,
   'export-csv':exportCSV,
-  'export-raw':()=>download(`雪伴原始账本-${today()}.json`,corruptRaw || rawSnapshot || '{}','application/json'),
+  'export-raw':()=>download(`雪伴原始账本-${today()}.json`,legacyRaw() || '{}','application/json'),
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
   'copy-settlement':copySettlement,
   backup:backupModal,
@@ -655,91 +642,333 @@ const actions={
 
 document.addEventListener('click',event=>{
   const el=event.target.closest('[data-action],[data-identity],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
-  if(!el || el.disabled) return;
+  if(!el || el.disabled || saving) return;
   event.preventDefault();
   try {
     if(el.dataset.action) actions[el.dataset.action]?.();
-    else if(el.dataset.identity) updateTrip(t=>{t.me=el.dataset.identity;delete t.sync.needsIdentity;});
     else if(el.dataset.bill) personalBill(el.dataset.bill);
     else if(el.dataset.page) setPage(el.dataset.page);
-    else if(el.dataset.trip) {
-      const id=el.dataset.trip;
-      if (state.active!==id) commit(s=>s.active=id,{silent:true});
-      enterJourney(id);
-    }
-
+    else if(el.dataset.trip) enterJourney(el.dataset.trip);
     else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
-    else if(el.dataset.undoTransfer){const id=el.dataset.undoTransfer;confirmModal('撤销转账记录','只撤销账本中的这条记录，并重新计算余额；不会撤回已实际支付的钱。',()=>{updateTrip(t=>t.transfers=t.transfers.filter(p=>p.id!==id));notify('转账记录已撤销');});}
-    else if(el.dataset.deleteExpense){const id=el.dataset.deleteExpense;confirmModal('删除这笔费用','删除后会重新计算分摊和结算方案。已有转账记录会保留。',()=>{updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));notify('费用已删除');});}
-    else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此账本移除 ${esc(person(id).name)} 吗？`,()=>{updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
+    else if(el.dataset.undoTransfer){const id=el.dataset.undoTransfer;confirmModal('撤销转账记录','只撤销账本中的这条记录，并重新计算余额；不会撤回已实际支付的钱。',async()=>{await updateTrip(t=>t.transfers=t.transfers.filter(p=>p.id!==id));notify('转账记录已撤销');});}
+    else if(el.dataset.deleteExpense){const id=el.dataset.deleteExpense;confirmModal('删除这笔费用','删除后会重新计算分摊和结算方案。已有转账记录会保留。',async()=>{await updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id));notify('费用已删除');});}
+    else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此账本移除 ${esc(person(id).name)} 吗？`,async()=>{await updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
     else if(el.dataset.renameMember) renameMember(el.dataset.renameMember);
   } catch(error){if($('#modal').open)formError(error);else notify(error.message);}
 });
 
 document.addEventListener('change',event=>{
   const el=event.target;
-  if(el.id==='my-identity'){try{updateTrip(t=>{t.me=el.value;if(t.sync)delete t.sync.chosen;});manageMembers();$('#my-identity').focus();}catch(error){formError(error);}}
+  if(el.id==='my-identity') work(async()=>{
+    const t=trip();
+    try {
+      await changeTrip(t,'identity',el.value);
+      applyTrip(await readTrip(t.id));
+      manageMembers();
+    } catch(err) {el.value=t.me;throw err;}
+  });
 });
 document.addEventListener('submit',event=>{
-  event.preventDefault(); const form=event.target;
-  try {
-    if(form.id==='expense-form') expenseDraft.save();
+  event.preventDefault();
+  const form=event.target;
+  work(async()=>{
+    if(form.id==='account-form' || form.id==='rename-account') {
+      const registering=form.id==='account-form';
+      profile=await request('account',registering?'POST':'PATCH',{nickname:form.elements.nickname.value.trim()});
+      if(registering) await loadHome();
+      else {closeModal();render();notify('昵称已更新');}
+    } else if(form.id==='expense-form') await expenseDraft.save();
     else if(form.id==='rename-trip-form'){
       const name=$('#trip-name').value.trim();
       if(!name) throw new Error('请输入旅程名称。');
-      updateTrip(t=>t.name=name);
+      await updateTrip(t=>t.name=name);
       closeModal();
-    }
-    else if(form.id==='add-member-form'){
+    } else if(form.id==='add-member-form'){
       const name=String(new FormData(form).get('name')).trim();
       if(!name)throw new Error('请输入成员名字。');
       if(trip().members.some(m=>nicknameKey(m.name)===nicknameKey(name)))throw new Error('这个名字已在账本中，请换一个昵称。');
-      if(trip().members.length>=50)throw new Error('一个账本最多添加 50 位成员。');
-      updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();$('#member-name').focus();
+      if(trip().members.length>=50)throw new Error('一个旅程最多添加 50 位成员。');
+      await updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();$('#member-name').focus();
     } else if(form.id==='rename-member-form'){
       const name=String(new FormData(form).get('name')).trim(), id=form.dataset.id;
       if(!name)throw new Error('请输入成员名字。');
       if(trip().members.some(m=>m.id!==id && nicknameKey(m.name)===nicknameKey(name)))throw new Error('成员名字不能重复。');
-      updateTrip(t=>t.members.find(m=>m.id===id).name=name);manageMembers();notify('名字已更新');
+      await updateTrip(t=>t.members.find(m=>m.id===id).name=name);manageMembers();notify('名字已更新');
     }
-  }catch(error){formError(error);}
+  });
 });
-$('#import-file').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;try{await importJSON(file);}catch(error){if($('#modal').open)formError(error);else notify(error.message);}});
-$('#modal').addEventListener('click',event=>{if(event.target===$('#modal')){const r=$('#modal').getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();}});
-$('#modal').addEventListener('close',()=>{if(!$('#modal').open){expenseDraft=null;refreshFromStorage();}});
-function refreshFromStorage() {
-  if ($('#modal').open) return;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === rawSnapshot) return;
-    if (raw === null) {
-      storageWarning='另一页已清除本机数据。请先导出备份，再刷新此页。';
-      render();
-      return;
+$('#import-file').addEventListener('change',event=>{const file=event.target.files[0];if(file)work(()=>importJSON(file));});
+$('#modal').addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+$('#modal').addEventListener('click',event=>{
+  if (event.target!==$('#modal') || saving) return;
+  const r=$('#modal').getBoundingClientRect();
+  if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();
+});
+$('#modal').addEventListener('close',()=>{
+  if(!$('#modal').open){expenseDraft=null;$('#modal').replaceChildren();refresh();}
+});
+
+const signOutLink = label => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=%2F">${label}</a>`;
+function renderAccount() {
+  const signIn='/signin-with-chatgpt?return_to=%2F';
+  let body='';
+  if (screen==='loading') body='<p role="status">正在打开你的雪伴账号…</p>';
+  else if (screen==='error') body=`<h1>暂时无法连接</h1><p>${esc(message)}</p><button class="button primary" data-action="retry">重新连接</button>`;
+  else if (screen==='register') {
+    body=`<h1>注册雪伴账号</h1>
+      <p>已通过 ChatGPT 登录。填写朋友熟悉的名字，开始你的第一趟旅程。</p>
+      <form id="account-form" autocomplete="off">
+        <div class="field"><label for="register-name">我的昵称</label>
+        <input id="register-name" name="nickname" placeholder="例如 小林" required maxlength="24" enterkeyhint="done"></div>
+        <div id="account-error" class="storage-warning" role="alert" hidden></div>
+        <button class="button primary" type="submit">注册并进入雪伴</button>
+      </form>
+      <div class="under-form">${signOutLink('换一个账号登录')}</div>`;
+  } else {
+    body=`<h1>一起滑雪，轻松分账</h1>
+      <p>${pendingInvite?'登录后请重新打开邀请链接，加入朋友的旅程。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
+      <a class="button primary" href="${signIn}" target="_top">使用 ChatGPT 登录</a>
+      <div class="under-form"><span>首次使用？</span><a class="text-button" href="${signIn}" target="_top">注册雪伴账号</a></div>`;
+  }
+  $('#app').innerHTML=`<main class="welcome auth" id="main">${brand()}
+    <section class="new-book">${alpineScene()}<div class="welcome-body">${body}</div></section>
+    <div class="auth-meta">账本保存在云端，加入旅程的朋友可以共同编辑。</div>
+    <footer>v${esc(BUILD_VERSION.label)}</footer></main>`;
+}
+function accountModal() {
+  openModal('我的账号','通过 ChatGPT 登录',`
+    <form id="rename-account" autocomplete="off"><div class="field"><label for="profile-name">默认昵称</label>
+      <input id="profile-name" name="nickname" required maxlength="24" value="${esc(profile.nickname)}">
+      <small>用于新旅程。不会改变已有旅程中的名字。</small></div>
+    </form>
+    <section class="privacy">
+      <h3>账号与数据</h3>
+      <p>${state.trips.length} 趟旅程保存在云端。换设备登录同一个账号就能继续使用。</p>
+      <p>雪伴使用站点提供的账号标识，保存昵称和账目。未邀请的旅程仅自己可见。退出后，此页不保留账单。</p>
+      <button class="text-button" data-action="backup">导入与备份</button>
+      <button class="text-button danger" data-action="delete-account">注销雪伴账号</button>
+    </section>`,`${signOutLink('退出登录')}<button class="button primary" form="rename-account" type="submit">保存昵称</button>`);
+}
+function deleteAccount() {
+  if (state.trips.length) {
+    openModal('注销雪伴账号','',`<p>还有 ${state.trips.length} 趟旅程。请先备份所需数据，删除自己的旅程或退出朋友的旅程，避免误删账目。</p>
+      <p class="hint">在旅程内点标题即可删除。共同记账时，先在「邀请」停止共享，或在「共享」退出旅程。</p>`,
+      '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">知道了</button>');
+    return;
+  }
+  confirmModal('注销雪伴账号','将永久删除云端的雪伴账号和昵称，不影响你的 ChatGPT 账号。此操作无法撤销。',async()=>{
+    await request('account','DELETE',{confirm:true});
+    clearSession();
+    sessionChannel?.postMessage('end');
+    notify('雪伴账号已注销');
+  });
+}
+function clearSession() {
+  epoch++;
+  forgetAccount();
+  profile=null;
+  state=emptyBook();
+  viewId=null;
+  page='overview';
+  pendingInvite=null;
+  hasOld=false;
+  screen='login';
+  if ($('#modal').open) closeModal();
+  $('#modal').replaceChildren();
+  $('#import-file').value='';
+  $('#toast').textContent='';
+  history.replaceState(null,'',location.pathname);
+  render();
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('.logout')) {
+    if (saving) {e.preventDefault();return;}
+    sessionChannel?.postMessage('end');
+    clearSession();
+  }
+});
+sessionChannel?.addEventListener('message',event=>{if(event.data==='end')clearSession();});
+window.addEventListener('session-ended',clearSession);
+window.addEventListener('pagehide',()=>{if(screen==='ready')clearSession();});
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+
+function migrationModal() {
+  openModal('迁移旧版账本','',`<p>请确认旧账属于你。会将它们作为私有旅程存到「<strong>${esc(profile.nickname)}</strong>」的账号中。</p>
+    <p>云端逐笔核对成功后，才会清除这台浏览器的旧账和对应邀请凭据。旧共享版本若有差异将分别保留。朋友需要新的邀请。</p>
+    <p class="hint">请先关闭其他旧版雪伴页面。若在公用设备上使用，请确认登录的是自己的账号。</p>
+    <button class="text-button" data-action="export-raw">下载原始备份</button><p id="migration-progress" role="status"></p>`,
+    '<button class="button" data-action="close-modal">稍后</button><button class="button primary" id="migrate-now">迁移并清理旧副本</button>');
+  $('#migrate-now').onclick=()=>work(async()=>{
+    const count=await migrate(profile.account,(i,n)=>$('#migration-progress').textContent='正在核对 '+i+' / '+n);
+    hasOld=false;
+    closeModal();
+    render();
+    notify(count?'已迁移并核对 '+count+' 趟旅程':'旧版示例已清理');
+  });
+}
+
+function removeJourney(id) {
+  state.trips=state.trips.filter(t=>t.id!==id);
+  state.active=state.trips.at(-1)?.id || null;
+  books();
+}
+function manageSharing() {
+  const t=trip();
+  if (!t.sync.owner) {
+    openModal('共同记账',esc(t.name),'<p>你已使用雪伴账号加入，可以查看和修改这趟旅程。退出后，你之前的账目会保留，重新加入需要有效邀请。</p>',
+      '<button class="delete-button" id="leave">退出旅程</button><button class="button primary" data-action="close-modal">完成</button>');
+    $('#leave').onclick=()=>confirmModal('退出旅程','这趟旅程将从你的账号移除。',async()=>{
+      await changeTrip(t,'leave');removeJourney(t.id);
+    });
+    return;
+  }
+  if (!t.sync.shared) {
+    openModal('邀请朋友',esc(t.name),'<p>现在只有你能查看这趟旅程。能打开站点的朋友登录后，可以凭邀请加入并编辑账目。</p><p class="hint">链接可以转发，请只发给同行朋友。</p>',
+      '<button data-action="close-modal" class="button">取消</button><button id="start-share" class="button primary">生成邀请链接</button>');
+    $('#start-share').onclick=()=>work(()=>invitePanel(t,'invite'));
+    return;
+  }
+  openModal('邀请朋友',esc(t.name),'<p>正在获取邀请…</p>');
+  work(()=>invitePanel(t,'invite'));
+}
+async function invitePanel(t,action) {
+  const {key}=await changeTrip(t,action);
+  const fresh=await readTrip(t.id);
+  applyTrip(fresh);
+  const link=location.origin+'/#join='+t.id+'.'+key;
+  openModal('邀请朋友',esc(t.name),`<p>持链接、能进入站点的朋友，登录后可以加入并编辑此旅程。</p>
+    <div class="field"><label for="invite-link">旅程邀请链接</label><input id="invite-link" readonly value="${esc(link)}"></div>
+    <div class="share-buttons"><button class="button primary" id="copy-invite">复制邀请链接</button>${navigator.share?'<button class="button" id="native-share">系统分享</button>':''}</div>
+    <div class="share-options"><button class="text-button" id="rotate-invite">更换链接</button><button class="text-button danger" id="disconnect">停止共享</button></div>
+    <p class="hint">更换或停止共享会收回已加入朋友的访问权，账目保留在你的账号里。</p>`,
+    '<button class="button primary" data-action="close-modal">完成</button>');
+  $('#copy-invite').onclick=async e=>{
+    const button=e.currentTarget;
+    try {await navigator.clipboard.writeText(link);button.textContent='已复制';}
+    catch {$('#invite-link')?.select();formError('已选中链接，请手动复制。');}
+  };
+  if ($('#native-share')) $('#native-share').onclick=async()=>{
+    try {await navigator.share({title:t.name,url:link});}
+    catch(err){if(err.name!=='AbortError')formError('分享失败，请复制链接。');}
+  };
+  $('#rotate-invite').onclick=()=>confirmModal('更换邀请链接','之前的链接和朋友的访问权限会失效，需用新链接重新加入。',()=>invitePanel(fresh,'rotate'));
+  $('#disconnect').onclick=()=>confirmModal('停止共享','仅你能继续访问，其他人无法再用原链接或账号打开这趟旅程。',async()=>{
+    await changeTrip(fresh,'stop');applyTrip(await readTrip(t.id));notify('已停止共享');
+  });
+}
+
+function takeInvite() {
+  if (!location.hash.startsWith('#join=')) return;
+  pendingInvite=location.hash.match(invitePattern) || false;
+  history.replaceState(null,'',location.pathname);
+}
+async function joinInvite(match) {
+  pendingInvite=null;
+  if (!match) {notify('邀请链接不完整，请联系发起人。');return;}
+  const [,id,key]=match;
+  const path='join/'+id;
+  openModal('正在核对邀请','', '<p>请稍候…</p>');
+  async function showPicker(hint='') {
+    const options=await request(path,'GET',undefined,key);
+    if (options.joined) return finish();
+    openModal('你是哪一位？',esc(options.name),`
+      <div class="pick-people" id="join-people">${options.members.map(m=>`<button data-join="${m.id}">${esc(m.name)}</button>`).join('')}</div>
+      <p class="hint">只显示未被认领的名字。加入后，旅程中的朋友都可以查看和编辑账目。</p>
+      <button id="join-other" class="text-button">名单里没有我</button>
+      <form id="join-form" hidden autocomplete="off">
+        <label for="join-name">我的昵称</label><input id="join-name" maxlength="24" required value="${esc(profile.nickname)}">
+        <button class="button primary" id="join-submit" type="submit">加入旅程</button>
+      </form>`);
+    if (hint) formError(hint);
+    async function submit(selection) {
+      try {await request(path,'POST',{...selection,revision:options.revision},key);await finish();}
+      catch(err) {
+        if(err.status===409) await showPicker('名单刚有变化，请重新选择。');
+        else throw err;
+      }
     }
-    state=readLocal(raw);
-    rawSnapshot=raw;
-    corruptRaw=null;
-    storageWarning='';
-    render();
-    notify('已加载其他标签页的最新账本');
-  } catch {
-    storageWarning='暂时无法读取最新账本。请先导出备份，再刷新。';
-    render();
+    for (const b of document.querySelectorAll('[data-join]')) b.onclick=()=>work(()=>submit({member:b.dataset.join}));
+    $('#join-other').onclick=()=>{ $('#join-form').hidden=false;$('#join-other').hidden=true;$('#join-name').select(); };
+    $('#join-form').onsubmit=e=>{
+      e.preventDefault();e.stopPropagation();
+      work(()=>submit({name:$('#join-name').value.trim()}));
+    };
+    if(!options.members.length) $('#join-other').click();
+  }
+  async function finish() {
+    applyTrip(await readTrip(id));closeModal();enterJourney(id,true);
+  }
+  try {await showPicker();}
+  catch(err) {
+    if (err.status===401) return;
+    openModal('暂时无法加入','',`<p>${esc(err.message)}</p><p class="hint">旧版链接需要由发起人在新版本重新生成。</p>`,
+      '<button class="button" data-action="close-modal">关闭</button><button class="button primary" id="join-retry">重试</button>');
+    $('#join-retry').onclick=()=>work(()=>joinInvite(match));
   }
 }
-window.addEventListener('storage',event=>{
-  if(event.key===STORAGE_KEY || event.key===null) refreshFromStorage();
-});
-const sharing=setupSharing({
-  current:()=>viewId?trip():null,all:()=>state.trips,commit,openModal,closeModal,esc,notify,formError,
-  refresh:()=>enterJourney(state.active,true),newTrip:()=>tripModal(),
-});
-render();
-sharing.start();
-if ('serviceWorker' in navigator) {
-  const cacheApp=()=>navigator.serviceWorker.register('./sw.js',{type:'module',updateViaCache:'none'}).catch(()=>{});
-  cacheApp();
-  window.addEventListener('online',cacheApp);
+
+function paintConnection() {
+  const notice=$('#sync-warning');
+  if (notice) {
+    notice.hidden=!offline&&!uncertain;
+    notice.textContent=offline?'已离线，保留此页并联网后再保存。':'云端暂时无法核对，当前内容可能不是最新的。';
+  }
+  document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=cloudStatus());
 }
+async function refresh() {
+  if (screen!=='ready' || loading || saving || document.hidden || offline) return;
+  const token=epoch;
+  loading=true;
+  try {
+    const trips=await listTrips(state.trips);
+    if (token!==epoch || screen!=='ready') return;
+    uncertain=false;
+    // Always drop an inaccessible trip, even if the old page has a dialog open.
+    if(viewId && !trips.some(t=>t.id===viewId)) {
+      if ($('#modal').open) closeModal();
+      viewId=null;
+      notify('这趟旅程已删除或不再共享');
+    } else if ($('#modal').open) {
+      const latest=trips.find(t=>t.id===viewId);
+      uncertain=!!latest && latest.sync.revision!==trip().sync.revision;
+      const warning=$('#edit-warning');
+      if (warning) warning.hidden=!uncertain;
+      return;
+    }
+    if (state.trips.length!==trips.length || trips.some((t,i)=>state.trips[i]!==t)) {
+      state.trips=trips;
+      if (!trips.some(t=>t.id===state.active)) state.active=trips.at(-1)?.id || null;
+      render();
+    }
+  } catch(err) {
+    if (token===epoch && screen==='ready') uncertain=true;
+  } finally {loading=false;paintConnection();}
+}
+async function loadHome() {
+  try {
+    const trips=await listTrips([]);
+    state={version:1,active:trips.at(-1)?.id || null,trips};
+    hasOld=hasLegacy();
+    screen='ready';
+    render();
+    if (pendingInvite!==null) await joinInvite(pendingInvite);
+  } catch (err) {
+    if(err.status===401) return;
+    screen='error';message=err.message;render();
+  }
+}
+async function boot() {
+  screen='loading';render();
+  try {profile=await request('account');}
+  catch(err) {screen=err.status===401?'login':'error';message=err.message;render();return;}
+  if(!profile.nickname){screen='register';render();return;}
+  await loadHome();
+}
+window.addEventListener('hashchange',()=>{takeInvite();if(screen==='ready' && pendingInvite!==null)work(()=>joinInvite(pendingInvite));});
+window.addEventListener('online',()=>{offline=false;uncertain=true;paintConnection();refresh();});
+window.addEventListener('offline',()=>{offline=true;paintConnection();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+setInterval(refresh,10000);
+takeInvite();
+work(boot);

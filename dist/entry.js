@@ -16,10 +16,15 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const options = t.members.map(m =>
     `<option value="${m.id}" ${m.id === payer ? 'selected' : ''}>${label(m)}</option>`).join('');
   const people = t.members.filter(m => !fixed || selected.has(m.id));
-  const prior = !existing && t.expenses.at(-1);
+  // A shared receipt may have come in between two expenses for the same car.
+  const prior = !existing && t.expenses.findLast(e=>{
+    const ids=Object.keys(e.shares);
+    return e.mode==='equal' && e.kind!=='refund' && ids.length<people.length
+      && ids.length>1 && ids.every(id=>people.some(m=>m.id===id));
+  });
   const previous = prior && people.filter(m=>Object.hasOwn(prior.shares, m.id)).map(m=>m.id);
   const reuse = previous && previous.length && previous.length < people.length;
-  const previousName = reuse && prior.title!=='支出' ? prior.title : '上一笔';
+  const previousName = reuse && prior.title!=='支出' ? prior.title : '最近名单';
   openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', '', `
     <form id="expense-form">
       <div class="amount-box">
@@ -36,7 +41,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       </div>
       <div class="people-heading">
         <span>${fixed ? '原分摊' : '分给谁'} <span id="split-count"></span></span>
-        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)}</span></button>` : ''}
+        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)} · ${previous.length} 人</span></button>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
       ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
@@ -119,7 +124,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
         throw new Error('请填金额。');
       }
       const shares = calculate();
-      onSave({
+      return onSave({
         ...(existing || {id, category:'other', date:today(), note:'', mode:'equal', values:{}}),
         title, payer, amount:amount(), shares,
       });

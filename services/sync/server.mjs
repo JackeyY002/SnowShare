@@ -1,14 +1,11 @@
 import { createServer } from 'node:http';
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { openDatabase } from './database.mjs';
 import { loadAssets } from './static.mjs';
 import { respond } from './handler.js';
 
 const assets = loadAssets();
-const dir = new URL('../../.snowshare-data/', import.meta.url);
-mkdirSync(dir, { recursive: true, mode: 0o700 });
-const db = openDatabase(fileURLToPath(new URL('ledger.sqlite', dir)));
+// A plain HTTP preview has no trusted identity provider or persistent ledger.
+const db = openDatabase(':memory:');
 const port = Number(process.env.PORT || 4173);
 const server = createServer(async (req, res) => {
   try {
@@ -18,6 +15,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     const url = new URL('http://' + req.headers.host + req.url);
+    for (const key of Object.keys(req.headers)) {
+      if (key.startsWith('oai-authenticated-')) delete req.headers[key];
+    }
     const request = new Request(url, {
       method: req.method, headers: req.headers,
       ...(!['GET', 'HEAD'].includes(req.method) && { body: req, duplex: 'half' }),
