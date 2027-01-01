@@ -27,7 +27,7 @@ const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#1
 const emptyBook = () => ({version:1,active:null,trips:[]});
 let state=emptyBook(), profile=null, pendingInvite=null;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
-let intent={}, edited=false;
+let intent={}, edited=false, focusAfterClose;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
@@ -159,8 +159,13 @@ function cloudStatus() {
 }
 function journeyCard(t, index) {
   const amount=money(total(t),t.currency);
-  const net=balances(t)[t.me].net;
-  const settled = !net && !Object.values(balances(t)).some(b=>b.net);
+  const all=balances(t), net=all[t.me].net;
+  const settled = !net && !Object.values(all).some(b=>b.net);
+  const peers=state.trips.filter(other=>other.name===t.name);
+  const who=t.members.filter(m=>m.id!==t.me).map(m=>m.name);
+  const detail=peers.length>1
+    ? '<small class="journey-detail">'+esc([t.start,...who.slice(0,3),who.length>3?'等':''].filter(Boolean).join(' · '))+' · 第 '+(peers.indexOf(t)+1)+' 趟</small>'
+    : '';
   const status=!t.expenses.length && !t.transfers.length ? '暂无支出'
     : !net ? (settled?'全员已结清':'我已结清') : `我${net>0?'待收':'待付'} ${money(Math.abs(net),t.currency)}`;
   const tone=!net ? '' : net>0?'positive':'negative';
@@ -172,7 +177,7 @@ function journeyCard(t, index) {
       <path fill="#fff" d="M15 26 25 12 36 26 28 23 25 28 22 23ZM0 47Q30 38 60 51V60H0Z"/>
     </svg>
     <span class="journey-about"><strong>${esc(t.name)}</strong>
-      <small>${t.members.length} 人 · 总支出 ${amount}</small>
+      ${detail}<small>${t.members.length} 人 · 总支出 ${amount}</small>
       ${t.sync.shared?'<small class="journey-sync">共同记账</small>':''}
     </span>
     <span class="journey-balance ${tone}">${status}</span>${icon('chevron')}
@@ -250,6 +255,9 @@ function expenses(t) {
 function settlements(t) {
   const net = balances(t);
   const plan = settlementPlan(t).map((item,i)=>({...item,index:i}));
+  const mine=net[t.me].net;
+  const personal=mine?(mine>0?'你待收 ':'你待付 ')+money(Math.abs(mine)):'你已结清';
+  const remaining=money(plan.reduce((sum,p)=>sum+p.amount,0));
   const involvesMe = p=>p.from===t.me || p.to===t.me;
   plan.sort((a,b)=>Number(involvesMe(b))-Number(involvesMe(a)));
   const name = id=>id===t.me?'我':esc(person(id).name);
@@ -269,7 +277,8 @@ function settlements(t) {
     <span class="value">${money(p.amount)}</span><button class="text-button" aria-label="撤销 ${p.date} ${name(p.from)} 支付给 ${name(p.to)} ${money(p.amount)} 的记录" data-undo-transfer="${p.id}">撤销</button></div>`).join('');
   return `<section class="balances" aria-label="余额">
     <div class="section-header"><h2>谁转给谁</h2>${plan.length?'<button class="text-button" data-action="copy-settlement">复制清单</button>':''}</div>
-    ${payments || `<div class="settled">${icon('check')} 已结清</div>`}
+    ${plan.length?`<p class="settlement-summary"><strong>${personal}</strong><span>全团还需转 ${remaining}</span></p>`:''}
+    ${payments || `<div class="settled">${icon('check')} 全员已结清</div>`}
     <div class="section-header"><h2>每人余额</h2></div>${members}
     <div class="section-header"><h2>转账记录</h2><button class="text-button" data-action="transfer">补记转账</button></div>
     ${records || '<p class="hint">还没有转账记录。</p>'}</section>`;
@@ -308,6 +317,11 @@ function openModal(title, subtitle, body, footer = '') {
   intent={};
   edited=false;
   const modal = $('#modal');
+  if (!modal.open) {
+    const origin=document.activeElement?.closest('#app button');
+    const attr=origin?.getAttributeNames().find(k=>k.startsWith('data-'));
+    focusAfterClose=attr ? '['+attr+'="'+CSS.escape(origin.getAttribute(attr))+'"]' : null;
+  }
   modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
   if (!modal.open) modal.showModal();
@@ -632,19 +646,34 @@ function personalBill(id) {
     <h3 class="bill-title">费用明细 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
     ${records.length?`<h3 class="bill-title">转账记录</h3>${records.map(line=>`<p>${esc(line)}</p>`).join('')}`:''}`,
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
-  $('#copy-bill').onclick=async()=>{
-    try {await navigator.clipboard.writeText(statement.join('\n'));$('#copy-bill').textContent='已复制';}
-    catch {openModal('个人账单','长按文字即可复制',`<div class="field"><textarea readonly id="personal-copy" rows="12">${esc(statement.join('\n'))}</textarea></div>`);$('#personal-copy').select();}
-  };
+  $('#copy-bill').onclick=()=>work(async()=>{
+    if (!await currentForCopy(t)) return;
+    try {await navigator.clipboard.writeText(statement.join('\n'));if(profile && $('#copy-bill'))$('#copy-bill').textContent='已复制';}
+    catch {if(!profile)return;openModal('个人账单','长按文字即可复制',`<div class="field"><textarea readonly id="personal-copy" rows="12">${esc(statement.join('\n'))}</textarea></div>`);$('#personal-copy').select();}
+  });
 }
 
-
+async function currentForCopy(t) {
+  if (offline) throw new Error('请联网核对最新账目后再复制。');
+  const fresh=await readTrip(t.id);
+  if (fresh.sync.revision!==t.sync.revision) {
+    if ($('#modal').open) closeModal();
+    applyTrip(fresh);
+    notify('账目刚有变化。请核对新余额，再复制。');
+    return false;
+  }
+  uncertain=false;
+  paintConnection();
+  return true;
+}
 async function copySettlement() {
-  const t=trip(), plan=settlementPlan(t);
+  const t=trip();
+  if (!await currentForCopy(t)) return;
+  const plan=settlementPlan(t);
   const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${person(p.from).name} 支付给 ${person(p.to).name} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
   const text=lines.join('\n');
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
-  catch{openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
+  catch{if(!profile)return;openModal('结算清单','可选中下方文字手动复制。',`<div class="field"><textarea id="settlement-text" rows="12" readonly>${esc(text)}</textarea></div>`,'<button class="button primary" data-action="close-modal">完成</button>');$('#settlement-text').select();}
 }
 
 const actions={
@@ -673,7 +702,7 @@ const actions={
   'export-csv':exportCSV,
   'export-raw':()=>download(`雪伴账本-旧版-${today()}.json`,exportBackup(legacySnapshot().data),'application/json'),
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
-  'copy-settlement':copySettlement,
+  'copy-settlement':()=>work(copySettlement),
   backup:backupModal,
 };
 
@@ -750,7 +779,15 @@ $('#modal').addEventListener('click',event=>{
   if((event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) && canDiscard())closeModal();
 });
 $('#modal').addEventListener('close',()=>{
-  if(!$('#modal').open){edited=false;intent={};expenseDraft=null;$('#modal').replaceChildren();refresh();}
+  if (!$('#modal').open) {
+    edited=false;intent={};expenseDraft=null;
+    $('#modal').replaceChildren();
+    if (focusAfterClose && (!document.activeElement || document.activeElement===document.body)) {
+      ($(focusAfterClose) || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
+    }
+    focusAfterClose=null;
+    refresh();
+  }
 });
 
 const signOutLink = label => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=%2F">${label}</a>`;
@@ -1029,6 +1066,14 @@ async function refresh() {
       uncertain=!!latest && latest.sync.revision!==trip().sync.revision;
       const warning=$('#edit-warning');
       if (warning) warning.hidden=!uncertain;
+      if (uncertain) {
+        const copy=$('#settlement-text, #personal-copy');
+        if (copy) {
+          copy.value='';
+          copy.disabled=true;
+          warning.textContent='清单已过期，请关闭后核对最新账目，再复制。';
+        }
+      }
       return;
     }
     if (state.trips.length!==trips.length || trips.some((t,i)=>state.trips[i]!==t)) {
