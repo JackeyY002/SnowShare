@@ -37,6 +37,37 @@ export function allocate(amount, participants, mode = 'equal', values = {}) {
   }
   return Object.fromEntries(portions.map(p => [p.id, p.cents]));
 }
+// Attach a merchant credit to the original beneficiaries. Encoded as custom
+// shares so a client that already understands refunds can show the exact cents.
+export function refundShares(t,source,cents,editingId) {
+  if (!Number.isSafeInteger(cents) || cents<1) throw new Error('请填写收到的退款金额。');
+  const ids=Object.keys(source.shares);
+  const given=Object.fromEntries(ids.map(id=>[id,0]));
+  let left=source.amount;
+  for (const row of t.expenses) {
+    if (row.refundOf!==source.id || row.id===editingId) continue;
+    left-=row.amount;
+    for (const id of ids) given[id]+=row.shares[id];
+  }
+  const remaining=id=>source.shares[id]-given[id];
+  if (cents>left) throw new Error('退款不能超过原单剩余可退金额。');
+  if (cents===left) return Object.fromEntries(ids.map(id=>[id,remaining(id)]));
+  if (source.mode!=='equal') throw new Error('这笔没有平分，只能按原份额全额退回。');
+  // Level the cumulative credit, then give any odd cents in original order.
+  // This also works after a previous small credit was edited or removed.
+  const part=(id,level)=>Math.max(0,Math.min(remaining(id),level-given[id]));
+  let low=0,high=source.amount;
+  while (low<high) {
+    const level=Math.ceil((low+high)/2);
+    if (ids.reduce((n,id)=>n+part(id,level),0)<=cents) low=level;
+    else high=level-1;
+  }
+  const shares=Object.fromEntries(ids.map(id=>[id,part(id,low)]));
+  let extra=cents-Object.values(shares).reduce((a,b)=>a+b,0);
+  for (const id of ids) if (extra && part(id,low+1)>shares[id]) {shares[id]++;extra--;}
+  return shares;
+}
+
 export const signed = (expense, value = expense.amount) => expense.kind === 'refund' ? -value : value;
 export const total = trip => trip.expenses.reduce((sum, e) => sum + signed(e), 0);
 export const splitNames = { equal: '均摊', weights: '按份数', custom: '自定义', items: '逐项分摊' };
@@ -152,6 +183,24 @@ export function validateState(data) {
         let recalculated;
         try { recalculated = allocate(e.amount, Object.keys(e.shares), e.mode, e.values ?? {}); } catch { fail(); }
         if (Object.keys(e.shares).some(id => recalculated[id] !== e.shares[id])) fail();
+      }
+    }
+    // Old unlinked refunds keep their original meaning. Linked credits can
+    // only reduce the exact original shares, never a late joiner's balance.
+    if (t.expenses.some(e=>e.refundOf!==undefined)) {
+      const rows=new Map(t.expenses.map(e=>[e.id,e])), available=new Map();
+      for (const e of t.expenses) {
+        if (e.refundOf===undefined) continue;
+        const source=rows.get(e.refundOf);
+        if (e.kind!=='refund' || e.mode!=='custom' || !source || source.kind==='refund' ||
+            Object.keys(e.shares).length!==Object.keys(source.shares).length ||
+            (source.mode!=='equal' && e.amount!==source.amount)) fail();
+        if (!available.has(source.id)) available.set(source.id,{...source.shares});
+        const left=available.get(source.id);
+        for (const [id,n] of Object.entries(e.shares)) {
+          if (!Object.hasOwn(left,id) || n>left[id]) fail();
+          left[id]-=n;
+        }
       }
     }
     for (const tfr of t.transfers) if (!ids.has(tfr.from) || !ids.has(tfr.to) || tfr.from === tfr.to || !Number.isSafeInteger(tfr.amount) || tfr.amount <= 0 || tfr.amount > 1_000_000_000_000 || !validDate(tfr.date)) fail();

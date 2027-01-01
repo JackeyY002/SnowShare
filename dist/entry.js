@@ -1,4 +1,5 @@
-import {allocate, balances, toCents, uid} from './ledger.js';
+import * as ledger from './ledger.js';
+const {allocate, balances, toCents, uid, refundShares}=ledger;
 
 const $ = selector => document.querySelector(selector);
 
@@ -35,11 +36,13 @@ export function recentRosters(t) {
   return choices;
 }
 
-export function openEntry({t, existing, openModal, esc, avatar, money, today, onSave}) {
+export function openEntry({t, existing, openModal, esc, avatar, money, today, onSave, onRefund}) {
   const id = existing?.id || uid();
   const refund = existing?.kind === 'refund';
   // A previous itemized or unequal bill must keep its amounts when editing its name or payer.
-  const fixed = existing && existing.mode !== 'equal';
+  const returned=existing?t.expenses.reduce((n,e)=>n+(e.refundOf===id?e.amount:0),0):0;
+  const fixed=existing && (existing.mode!=='equal' || returned>0);
+  const canRefund=existing && !refund && returned<existing.amount && onRefund && refundShares;
   const original = existing ? Object.keys(existing.shares) : t.members.map(m => m.id);
   const selected = new Set(original);
   const symbol = new Intl.NumberFormat('en-US', {style:'currency', currency:t.currency})
@@ -82,7 +85,8 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       <div id="split-preview" role="status" aria-atomic="true" hidden></div>
       ${existing?'<div class="change-impact" id="edit-impact" role="status" aria-atomic="true" hidden></div>':''}
       ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
-      ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
+      ${returned ? '<p class="hint">已退 '+money(returned)+'。先删除对应退款，才能改金额、名单或删除原单。</p>':
+        fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
       <div class="participants">
         ${more?`<div id="recent-rosters" hidden role="group" aria-label="选择最近名单">
           ${rosters.map(({ids,title},i)=>`<button type="button" data-use-roster="${i}">
@@ -98,7 +102,9 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       ${existing?.note?`<p class="hint old-note">${esc(existing.note)}</p>`:''}
     </form>`,
     `${existing ? `<button class="delete-button" data-delete-expense="${id}">删除</button>` : ''}
+     ${canRefund?'<button id="record-refund" class="text-button" type="button">记退款</button>':''}
      <button class="button primary save-expense" type="submit" form="expense-form">保存<span class="save-count"></span></button>`);
+  if (canRefund) $('#record-refund').onclick=onRefund;
 
   const form = $('#expense-form');
   const input = $('#expense-amount');
@@ -114,7 +120,9 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
     const samePeople = original.length === selected.size && original.every(k=>selected.has(k));
     // Keep the original rounding order when a title or payer is edited.
     const ids = samePeople ? original : people.filter(m=>selected.has(m.id)).map(m=>m.id);
-    return allocate(cents, ids);
+    // A few old backups use numeric-string IDs. Split in the same order
+    // JSON object keys will have when the cloud verifies those cents.
+    return allocate(cents,Object.keys(Object.fromEntries(ids.map(id=>[id,0]))));
   }
   function preview() {
     let shares = {};
@@ -237,4 +245,56 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       });
     }
   };
+}
+
+// Only reached from a saved purchase or its linked credit. A refund is not a
+// settlement. The person who received the cash may be outside the original split.
+export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave}) {
+  if (!source || source.kind==='refund' || !refundShares) throw new Error('请刷新旅程后从原支出记退款。');
+  const id=existing?.id || uid(), full=source.mode!=='equal';
+  const previous=t.expenses.filter(e=>e.refundOf===source.id && e.id!==id).reduce((n,e)=>n+e.amount,0);
+  const left=source.amount-previous;
+  const amount=existing?.amount || (full?left:0);
+  const beneficiaries=t.members.filter(m=>Object.hasOwn(source.shares,m.id));
+  const title=source.title==='支出'?'退款':source.title;
+  const label=m=>esc(m.name)+(m.id===t.me?'（我）':'');
+  openModal(existing?'修改退款':'记商家退款',esc(source.title)+' · 原付 '+money(source.amount),
+    `<form id="expense-form">
+      <div class="field"><label for="expense-amount">实际退款 · ${t.currency}</label>
+        <input id="expense-amount" inputmode="decimal" placeholder="0.00" maxlength="16"
+          value="${amount?(amount/100).toFixed(2):''}" ${full?'readonly':''}>
+        <small>${full?'按原份额全额退回':(previous?'已退 '+money(previous)+'，':'')+'最多可退 '+money(left)}</small>
+      </div>
+      <div class="field"><label for="expense-payer">谁收到了退款</label>
+        <select id="expense-payer">
+          <option value="">选择实际收款人</option>
+          ${t.members.map(m=>`<option value="${m.id}" ${existing?.payer===m.id?'selected':''}>${label(m)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="people-heading">按原单抵扣 · ${beneficiaries.length} 人</div>
+      <div class="participants">
+        ${beneficiaries.map(m=>`<div class="participant credit-share">${avatar(m.id)}<span class="person-name">${label(m)}</span><span class="share-value"></span></div>`).join('')}
+      </div>
+    </form>`,
+    `${existing?`<button class="delete-button" data-delete-expense="${id}">删除</button>`:''}
+     <button class="button primary save-expense" type="submit" form="expense-form">保存退款</button>`);
+  const input=$('#expense-amount'), receiver=$('#expense-payer');
+  const portions=[...document.querySelectorAll('.credit-share .share-value')];
+  const split=cents=>existing?.amount===cents?existing.shares:refundShares(t,source,cents,id);
+  function preview(){
+    let shares;
+    try {shares=split(toCents(input.value));} catch { /* Validate on submit. */ }
+    portions.forEach((el,i)=>el.textContent=shares?money(shares[beneficiaries[i].id]):'');
+    $('#form-error').classList.remove('visible');
+  }
+  input.oninput=receiver.onchange=preview;
+  preview();(full?receiver:input).focus({preventScroll:true});
+  return {save(){
+    const cents=toCents(input.value), shares=split(cents);
+    if (!receiver.value) { receiver.focus(); throw new Error('请选择实际收到商家退款的人。'); }
+    return onSave({
+      ...(existing || {id,kind:'refund',refundOf:source.id,category:'other',date:today(),mode:'custom',note:'',title}),
+      payer:receiver.value,amount:cents,shares,
+    });
+  }};
 }

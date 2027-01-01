@@ -120,6 +120,15 @@ function verifyPeople(base,local,remote) {
     const next=new Map(local[key].map(row=>[row.id,row]));
     for (const id of new Set([...old.keys(),...next.keys()])) {
       if (same(old.get(id),next.get(id))) continue;
+      const source=old.get(id)?.refundOf || next.get(id)?.refundOf;
+      if (key==='expenses' && source) {
+        // A cash refund uses the original roster and the amount still due.
+        // Do not auto-merge a stale split after a second refund or a deletion.
+        const family=t=>t.expenses.filter(e=>e.id===source || e.refundOf===source);
+        if (!same(family(base),family(remote))) {
+          throw new Error('原支出或退款记录有变化。请关闭后核对最新金额，本次未修改。');
+        }
+      }
       for (const row of [old.get(id),next.get(id)]) {
         if (!row) continue;
         const ids=key==='expenses'?[row.payer,...Object.keys(row.shares)]:[row.from,row.to];

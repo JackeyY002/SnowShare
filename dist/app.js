@@ -276,7 +276,7 @@ function expenses(t) {
     const people = e.mode==='equal' ? `${n} 人平分` : `${n} 人分摊`;
     const named = e.title!=='支出';
     const summary = e.kind==='refund' ? `${who}${verb}` : `由${who}${verb}`;
-    const personal = Object.hasOwn(e.shares,t.me) ? `我摊 ${money(signed(e,e.shares[t.me]))}` : '我未参与';
+    const personal = Object.hasOwn(e.shares,t.me) ? (e.kind==='refund'?'我抵扣 ':'我摊 ')+money(e.shares[t.me]) : '我未参与';
     const split = n===1 && e.mode==='equal' && t.members.length>1 && Object.hasOwn(e.shares,t.me) ? '仅你分摊 · 可修改' : n<t.members.length || e.mode!=='equal' ? `${n} 人 · ${personal}` : people;
     const date = last===e.date ? '' : `<h3 class="day">${e.date===dateToday?'今天':(e.date.slice(0,4)===dateToday.slice(0,4)?shortDate(e.date):e.date.replaceAll('-','.'))}</h3>`;
     last=e.date;
@@ -404,11 +404,23 @@ window.addEventListener('beforeunload',event=>{
 });
 function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
-function expenseModal(id) {
+function expenseModal(id,refundOf) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
-  expenseDraft=entries.openEntry({
-    t, existing, openModal, esc, avatar, money, today:recordedDay,
+  const sourceId=refundOf || existing?.refundOf;
+  const source=sourceId && t.expenses.find(e=>e.id===sourceId);
+  if (sourceId && (!source || !entries.openRefund)) return notify('请刷新旅程后再记退款。');
+  const open=source ? entries.openRefund : entries.openEntry;
+  expenseDraft=open({
+    t, existing, source, openModal, esc, avatar, money, today:recordedDay,
+    onRefund() {
+      if (saving) return;
+      if (intent.pending || edited) return formError('请先保存或核对原支出，再记退款。');
+      expenseModal(null,id);
+    },
     async onSave(expense) {
+      if (source && (expense.kind!=='refund' || expense.refundOf!==source.id || expense.id===source.id)) {
+        throw new Error('未能核对原单，未记入退款。请刷新旅程。');
+      }
       const checking=!!intent.pending;
       await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
@@ -422,7 +434,7 @@ function expenseModal(id) {
       if (!existing || present) setPage('overview');
       if (checking) {
         if(!present) {
-          notify('已核对，这笔支出已不存在。没有重新记入。');
+          notify('已核对，这笔记录已不存在。没有重新记入。');
           return;
         }
         const button=$('.expense-row[data-edit-expense="'+CSS.escape(reference)+'"]');
@@ -758,6 +770,7 @@ function deleteExpense(id) {
   if (intent.pending) return formError('上次保存结果待核对。请先核对再删除。');
   const item=trip().expenses.find(e=>e.id===id);
   if (!item) return;
+  if (trip().expenses.some(e=>e.refundOf===id)) return formError('这笔支出已有退款。请先删除对应退款。');
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   confirmRemoval('删除这笔记录？',
@@ -917,7 +930,8 @@ function personalBill(id) {
   const guidance=info.net<0?'按全团余额合并结算，收款人可能与垫付人不同。已转过账请先核对，别重复付款。':'';
   const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(guidance?[guidance]:[]),...(figures?[figures]:[]),''];
   const detail=activity.map(e=>{
-    const share=signed(e,e.shares[id] || 0), paid=e.payer===id?signed(e):0;
+    const credit=e.kind==='refund';
+    const share=signed(e,e.shares[id] || 0) || 0, paid=e.payer===id?signed(e):0;
     const parts=(e.mode==='items'?e.items:[]).filter(line=>line.people.includes(id)).map(line=>{
       const n=allocate(line.amount,line.people)[id];
       return { n, label:shortDate(line.date)+' '+line.label+' · '+line.people.length+' 人分 '+money(line.amount)+'，本人 '+money(signed(e,n)) };
@@ -928,8 +942,9 @@ function personalBill(id) {
     const payer=paid?' · '+(paid<0?'已收退款 ':'已垫 ')+money(Math.abs(paid)):
       ' · '+person(e.payer).name+(e.kind==='refund'?'收退款':'垫付');
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
-    const split=!Object.hasOwn(e.shares,id) ? '仅垫付' : e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
-    statement.push(desc+' · 应摊 '+money(share)+payer+extra, ...parts.map(part=>'  '+part.label));
+    const split=!Object.hasOwn(e.shares,id) ? (credit?'仅代收':'仅垫付') : credit?'本人抵扣':e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
+    const personal=credit?(split==='仅代收'?'仅代收':'本人抵扣 '+money(Math.abs(share))):'应摊 '+money(share);
+    statement.push(desc+' · '+personal+payer+extra, ...parts.map(part=>'  '+part.label));
     return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
       ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
