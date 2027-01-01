@@ -4,7 +4,7 @@ import { total, signed, splitNames, uid, toCents, allocate, balances, settlement
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
 import { nicknameKey, same } from './shared.js';
-import { request, forgetAccount, readTrip, listTrips, createTrip, saveTrip, changeTrip, invitePattern } from './sync.js';
+import { request, forgetAccount, readTrip, listTrips, directory, createTrip, saveTrip, changeTrip, invitePattern } from './sync.js';
 import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -26,6 +26,8 @@ const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" f
 const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#117451'],['#efe7ff','#6542aa'],['#ffdfeb','#ae375e'],['#dcf5f9','#147084']];
 const emptyBook = () => ({version:1,active:null,trips:[]});
 let state=emptyBook(), profile=null, pendingInvite=null;
+const pageSize=8;
+let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, indexReady=false;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
@@ -89,10 +91,12 @@ async function work(action) {
     document.body.removeAttribute('aria-busy');
     clearTimeout(delay);
     if (progress) progress.hidden=true;
-    if (!openPendingInvite() && !$('#modal').open && screen==='ready') refresh();
+    if (!openPendingInvite() && !$('#modal').open && screen==='ready' && indexedAt!==epoch) refresh();
   }
 }
 function applyTrip(t) {
+  knownIds.add(t.id);
+  missed.delete(t.id);
   const index=state.trips.findIndex(item=>item.id===t.id);
   if(index<0) state.trips.push(t);
   else state.trips[index]=t;
@@ -188,8 +192,13 @@ function journeyCard(t, index) {
 
 function journeys() {
   const create=`<button class="button primary create" data-action="new-trip">${icon('plus')}新建旅程</button>`;
-  const list=state.trips.length ? `<header class="list-head"><h1>我的旅程</h1>${create}</header>
-    <div class="journey-list">${[...state.trips].reverse().map(journeyCard).join('')}</div>`
+  const more=Math.max(0,knownIds.size-visibleCount);
+  const list=!indexReady
+    ? `<p role="status">${uncertain?'暂时无法读取旅程。':'正在读取旅程…'}</p><button data-action="refresh-books" class="button">重新加载</button>`
+    : knownIds.size ? `<header class="list-head"><h1>我的旅程</h1>${create}</header>
+    ${missed.size?`<p class="storage-warning" role="status">${missed.size} 趟旅程暂时无法更新。<button class="text-button" data-action="refresh-books">重试</button></p>`:''}
+    <div class="journey-list">${[...state.trips].reverse().map(journeyCard).join('')}
+    ${more?'<button class="button" data-action="older-trips">显示更早的旅程（还有 '+more+' 趟）</button>':''}</div>`
     : `<div class="new-book">${alpineScene()}
         <div class="welcome-body"><h1>我的旅程</h1>
           <p class="hint">旅程保存在你的账号里，登录后可在其他设备继续记账。</p>${create}</div>
@@ -365,12 +374,15 @@ function expenseModal(id) {
 function enterJourney(id,replace=false) {
   if (!replace && !viewId) history.pushState({inside:true},'',location.pathname);
   state.active=viewId=id;
+  uncertain=missed.has(id);
   setPage('overview');
+  refresh();
 }
 function books() {
   if (history.state?.inside) history.back();
   viewId=null;
   setPage('overview');
+  refresh();
 }
 window.addEventListener('popstate',()=>{
   if (location.hash.startsWith('#join=')) return;
@@ -382,6 +394,7 @@ window.addEventListener('popstate',()=>{
   }
   viewId=null;
   setPage('overview');
+  refresh();
 });
 
 function nameForm() {
@@ -487,7 +500,7 @@ async function createBook(others,{id,ids,day}) {
   const names=[me,...others];
   const issue=namesError(names);
   if (issue) throw new Error(issue);
-  if (state.trips.length>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
+  if (knownIds.size>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
   const members=names.map((name,i)=>({id:ids[i]??=uid(),name}));
   const created=await createTrip({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]});
   applyTrip(created);
@@ -578,7 +591,19 @@ function download(name, content, mime) {
   const url=URL.createObjectURL(new Blob([content],{type:mime})), link=document.createElement('a');
   link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function exportJSON() { download(`雪伴账本-${today()}.json`,exportBackup({...state,active:trip().id}),'application/json;charset=utf-8');notify('备份已导出，请妥善保存'); }
+async function exportJSON() {
+  if (offline) throw new Error('请联网核对旅程后再备份。');
+  const trips=await listTrips(state.trips);
+  if (!trips.length) throw new Error('当前账号没有可导出的旅程。');
+  // Recheck the complete index at download time, including previously unseen pages.
+  const {books}=await request('books');
+  if (books.length!==trips.length || books.some(({id,revision},i)=>trips[i].id!==id || trips[i].sync.revision!==revision)) {
+    throw new Error('备份期间旅程有变化，请重新下载。');
+  }
+  const active=trips.some(t=>t.id===state.active)?state.active:trips.at(-1).id;
+  download(`雪伴账本-${today()}.json`,exportBackup({version:1,trips,active}),'application/json;charset=utf-8');
+  notify('已备份 '+trips.length+' 趟旅程，请妥善保存');
+}
 function exportCSV() {
   const t=trip();
   const cell=value=>{let s=String(value);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
@@ -589,7 +614,7 @@ function exportCSV() {
 }
 function backupModal() {
   openModal('数据备份','',`<div class="backup-options">
-    ${state.trips.length?`<button class="backup-option" data-action="export-json">下载全部旅程 · JSON</button>
+    ${knownIds.size?`<button class="backup-option" data-action="export-json">下载全部旅程 · JSON</button>
       ${viewId?`<button class="backup-option" data-action="export-csv">下载当前明细 · CSV</button>`:''}`:''}
     <button class="backup-option" data-action="import-json">从 JSON 导入云端</button>
     ${hasOld?'<button class="backup-option" data-action="migrate">迁移旧版账本</button>':''}
@@ -688,6 +713,11 @@ const actions={
   account:accountModal,
   migrate:migrationModal,
   retry:()=>work(boot),
+  'refresh-books':()=>work(loadHome),
+  'older-trips':()=>work(async()=>{
+    visibleCount+=pageSize;
+    await loadHome();
+  }),
   'refresh-account':()=>location.reload(),
   'delete-account':deleteAccount,
   transfer:()=>confirmSettlement(),
@@ -700,8 +730,8 @@ const actions={
       removeJourney(t.id);
     });
   },
-  'export-json':exportJSON,
-  'export-csv':exportCSV,
+  'export-json':()=>work(exportJSON),
+  'export-csv':()=>work(async()=>{ if (await currentForCopy(trip())) exportCSV(); }),
   'export-raw':()=>download(`雪伴账本-旧版-${today()}.json`,exportBackup(legacySnapshot().data),'application/json'),
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
   'copy-settlement':()=>work(copySettlement),
@@ -885,15 +915,15 @@ function accountModal() {
     </form>
     <section class="privacy">
       <h3>账号与数据</h3>
-      <p>${state.trips.length} 趟旅程保存在云端。换设备登录同一个账号就能继续使用。</p>
+      <p>${knownIds.size} 趟旅程保存在云端。换设备登录同一个账号就能继续使用。</p>
       <p>雪伴使用站点提供的账号标识，保存昵称和账目。未邀请的旅程仅自己可见。退出后，此页不保留账单。</p>
       <button class="text-button" data-action="backup">导入与备份</button>
       <button class="text-button danger" data-action="delete-account">注销雪伴账号</button>
     </section>`,`${signOutLink('退出登录')}<button class="button primary" form="rename-account" type="submit">保存昵称</button>`);
 }
 function deleteAccount() {
-  if (state.trips.length) {
-    openModal('注销雪伴账号','',`<p>还有 ${state.trips.length} 趟旅程。请先备份所需数据，删除自己的旅程或退出朋友的旅程，避免误删账目。</p>
+  if (knownIds.size) {
+    openModal('注销雪伴账号','',`<p>还有 ${knownIds.size} 趟旅程。请先备份所需数据，删除自己的旅程或退出朋友的旅程，避免误删账目。</p>
       <p class="hint">在旅程内点标题即可删除。共同记账时，先在「邀请」停止共享，或在「共享」退出旅程。</p>`,
       '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">知道了</button>');
     return;
@@ -910,6 +940,12 @@ function clearSession() {
   forgetAccount();
   profile=null;
   state=emptyBook();
+  knownIds.clear();
+  missed.clear();
+  visibleCount=pageSize;
+  indexReady=false;
+  indexedAt=-1;
+  uncertain=false;
   viewId=null;
   page='overview';
   stopResume();
@@ -961,6 +997,8 @@ function migrationModal() {
 }
 
 function removeJourney(id) {
+  knownIds.delete(id);
+  missed.delete(id);
   state.trips=state.trips.filter(t=>t.id!==id);
   state.active=state.trips.at(-1)?.id || null;
   books();
@@ -1087,56 +1125,84 @@ function paintConnection() {
   }
   document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=cloudStatus());
 }
+function adoptDirectory({trips,ids,failed},home) {
+  const lostView=viewId && !ids.has(viewId);
+  const modal=$('#modal').open;
+  let changed=lostView || knownIds.size!==ids.size || !indexReady || missed.size!==failed.size;
+  if (home) indexReady=true;
+  knownIds=ids;
+  missed=failed;
+  const current=trip();
+  const latest=trips.find(t=>t.id===viewId);
+  uncertain=failed.has(viewId);
+  if (lostView) {
+    // Only a revoked active journey may dismiss its editor.
+    if (modal) closeModal();
+    viewId=null;
+    notify('这趟旅程已删除或不再共享');
+  } else if (modal && viewId && latest) {
+    // Keep the edit's base snapshot until it closes. Other trips must still
+    // disappear from memory promptly when access is withdrawn.
+    trips[trips.indexOf(latest)]=current;
+    uncertain ||= latest.sync.revision!==current.sync.revision;
+    const warning=$('#edit-warning');
+    if (warning) warning.hidden=!uncertain;
+    if (uncertain) {
+      const copy=$('#settlement-text, #personal-copy');
+      if (copy) {
+        copy.value='';
+        copy.disabled=true;
+        if (warning) warning.textContent='清单已过期，请关闭后核对最新账目，再复制。';
+      }
+    }
+  }
+  changed ||= state.trips.length!==trips.length || trips.some((t,i)=>t!==state.trips[i]);
+  state.trips=trips;
+  if (!trips.some(t=>t.id===state.active)) state.active=trips.at(-1)?.id || null;
+  if (changed || screen!=='ready' || !$('#journeys') && !viewId) render();
+}
 async function refresh() {
   if (screen!=='ready' || loading || saving || document.hidden || offline) return;
-  const token=epoch;
+  const token=epoch, focus=viewId;
   loading=true;
   try {
-    const trips=await listTrips(state.trips);
-    if (token!==epoch || screen!=='ready') return;
-    uncertain=false;
-    // Always drop an inaccessible trip, even if the old page has a dialog open.
-    if(state.trips.some(old=>!trips.some(t=>t.id===old.id)) && (!viewId || !trips.some(t=>t.id===viewId))) {
-      if ($('#modal').open) closeModal();
-      viewId=null;
-      notify('这趟旅程已删除或不再共享');
-    } else if ($('#modal').open) {
-      const latest=trips.find(t=>t.id===viewId);
-      uncertain=!!latest && latest.sync.revision!==trip().sync.revision;
-      const warning=$('#edit-warning');
-      if (warning) warning.hidden=!uncertain;
-      if (uncertain) {
-        const copy=$('#settlement-text, #personal-copy');
-        if (copy) {
-          copy.value='';
-          copy.disabled=true;
-          warning.textContent='清单已过期，请关闭后核对最新账目，再复制。';
-        }
-      }
-      return;
-    }
-    if (state.trips.length!==trips.length || trips.some((t,i)=>state.trips[i]!==t)) {
-      state.trips=trips;
-      if (!trips.some(t=>t.id===state.active)) state.active=trips.at(-1)?.id || null;
-      render();
-    }
-  } catch(err) {
+    const result=await directory(state.trips,{limit:visibleCount,focus});
+    if (token!==epoch || screen!=='ready' || focus!==viewId) return;
+    adoptDirectory(result,!focus);
+  } catch {
     if (token===epoch && screen==='ready') {
-      if (err.status===404 && viewId) { if ($('#modal').open) closeModal(); removeJourney(viewId); }
       uncertain=true;
+      if (!indexReady && !viewId) render();
     }
-  } finally {loading=false;paintConnection();}
+  } finally {
+    loading=false;
+    paintConnection();
+    if (focus!==viewId && screen==='ready') refresh();
+  }
 }
 async function loadHome() {
   try {
-    const trips=await listTrips([]);
-    state={version:1,active:trips.at(-1)?.id || null,trips};
     hasOld=hasLegacy();
+    if (pendingInvite) {
+      // Sign-in from an invitation never waits for unrelated past journeys.
+      screen='ready';
+      render();
+      await joinInvite(pendingInvite);
+      return;
+    }
+    const result=await directory(state.trips,{limit:visibleCount});
+    indexedAt=epoch;
     screen='ready';
-    render();
+    adoptDirectory(result,true);
     if (pendingInvite!==null) await joinInvite(pendingInvite);
   } catch (err) {
     if(err.status===401) return;
+    if (indexReady) {
+      uncertain=true;
+      paintConnection();
+      notify('未能刷新全部旅程，请稍后重试。');
+      return;
+    }
     screen='error';message=err.message;render();
   }
 }
