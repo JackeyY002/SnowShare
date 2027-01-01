@@ -89,8 +89,10 @@ export async function handleApi(request, db) {
   if (input.revision !== row.revision) return stale();
   let result;
   if (method === 'DELETE') {
-    result = await db.prepare('DELETE FROM shared_trips WHERE id=? AND owner=? AND revision=?')
-      .bind(room, token, row.revision).run();
+    // Erase content and credentials but reserve the opaque ID. A late retry of
+    // the original POST must never recreate a stopped room or its invitations.
+    result = await db.prepare("UPDATE shared_trips SET owner='', editor='', body='{}', revision=revision+1, modified=? WHERE id=? AND owner=? AND revision=?")
+      .bind(now, room, token, row.revision).run();
   } else if (method === 'PATCH') {
     if (!validKey(input.invite) || input.invite === key) return error(422, '新邀请无效。');
     result = await db.prepare('UPDATE shared_trips SET editor=?, revision=revision+1, modified=? WHERE id=? AND owner=? AND revision=?')

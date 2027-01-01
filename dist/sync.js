@@ -102,20 +102,21 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     // Only treat that snapshot as the common base if the corresponding receipt exists.
     const local = sharedData(t);
     const common = sending && remote.applied===true ? sending.data : base;
-    const {merged,conflicts,duplicates,repeatedExpenses} = mergeTrip(common,local,remote.trip);
+    const {merged,conflicts,duplicates,repeatedExpenses,ambiguous,otherPaymentDate} = mergeTrip(common,local,remote.trip);
     if (sending && remote.applied==null && remote.revision>t.sync.revision && (!same(local,sending.data) || !same(merged,remote.trip))) {
       conflicts.push('之前的保存状态');
     }
     const mergedTrip={...next,...merged};
-    if (merged.members.some(m=>m.id===t.me)) {
-      mergedTrip.me=t.me;
+    const selected=t.sync.chosen || t.me;
+    if (merged.members.some(m=>m.id===selected)) {
+      mergedTrip.me=selected;
       if (!t.sync.needsIdentity) delete mergedTrip.sync.needsIdentity;
     }
     try {validateState({version:1,active:t.id,trips:[mergedTrip]});}
     catch {conflicts.push('名单或分摊');}
     if (!conflicts.length) return {next:mergedTrip};
-    const repeat = conflicts.length===1 && duplicates.length+repeatedExpenses.length===1
-      ? {entry:duplicates[0] || repeatedExpenses[0], key:duplicates.length?'transfers':'expenses', mergedTrip}
+    const repeat = !ambiguous && conflicts.length===1 && duplicates.length+repeatedExpenses.length===1
+      ? {entry:duplicates[0] || repeatedExpenses[0], key:duplicates.length?'transfers':'expenses', mergedTrip, otherPaymentDate}
       : null;
     return {issue:{message:conflicts.join('、')+'有不同修改，请核对。',conflict:remote,repeat,snapshot:t}};
   }
@@ -148,6 +149,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
       }
       const remote=await call(room,keys,'GET',null,revision,t.sync.sending?.id);
       if (!active(t)) return;
+      if (remote.revision<revision) throw new Error('共享版本较旧，已保留本机账本。请稍后重试。');
       markFresh(room);
       if(remote.trip) {
         const {next,issue}=combine(t,remote);
@@ -155,9 +157,13 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         replace(t,next);
         if(pending(next)) queue();
       } else if (t.sync.sending) {
-        // The version did not advance. Retry only the latest local intent.
-        const {sending:ignored,...sync}=t.sync;
-        const next=replace(t,{...t,sync},true);
+        // Seeing the old revision does not rule out a delayed PUT. Advance it atomically
+        // without changing the shared data before dropping the unconfirmed write.
+        const saved=await call(room,keys,'PUT',{revision,trip:t.sync.base});
+        const latest=byId(t.id);
+        if (latest?.sync?.sending?.id!==t.sync.sending.id) return;
+        const {sending:ignored,...sync}=latest.sync;
+        const next=replace(latest,{...latest,sync:{...sync,...saved}},true);
         if(pending(next)) queue();
       }
       problems.delete(t.id);
@@ -186,11 +192,13 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
   }
   function showIssue(t,err) {
     if (err.repeat) {
-      const {entry,mergedTrip,key}=err.repeat;
+      const {entry,mergedTrip,key,otherPaymentDate}=err.repeat;
+      const dates=otherPaymentDate ? `你记在 ${entry.date}，朋友记在 ${otherPaymentDate}，金额相同。`
+        : `另一位朋友也登记了 ${entry.date} 的同额${key==='transfers'?'转账':'支出'}。`;
       const transfer=key==='transfers';
       const name=id=>esc(t.members.find(m=>m.id===id)?.name);
       openModal(transfer?'是否重复记了转账？':'是否重复记了支出？','',
-        `<p>另一位朋友也登记了 ${entry.date} 的同额${transfer?'转账':'支出'}。</p><p>${transfer?name(entry.from)+' 支付给 '+name(entry.to):esc(entry.title)+' · '+name(entry.payer)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
+        `<p>${esc(dates)}</p><p>${transfer?name(entry.from)+' 支付给 '+name(entry.to):esc(entry.title)+' · '+name(entry.payer)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
         '<button class="button" id="both">确有两笔</button><button class="button primary" id="one">同一笔，只算一次</button>');
       for(const id of ['one','both']) act('#'+id,()=>{
         if (byId(t.id)!==t) throw new Error('账本已变化，请关闭后重试。');
@@ -333,16 +341,25 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         } else if (!remote.trip || existing.sync.revision>=remote.revision) {
           next={...existing,me,sync:{...existing.sync}};
         } else {
-          ({next,issue}=combine({...existing,me},remote));
+          ({next,issue}=combine({...existing,me,sync:{...existing.sync,chosen:me,needsIdentity:false}},remote));
         }
         saveKeys(room,{...keysFor(room),invite});
         markFresh(room);
         if(issue) {
           // Keep the old device's unsent work intact until the member resolves the conflict.
-          const original={...existing,sync:{...existing.sync,chosen:me}};
+          const present=existing.members.some(m=>m.id===me);
+          const original=present ? {...existing,me,sync:{...existing.sync}}
+            : {...existing,sync:{...existing.sync,chosen:me}};
+          if (present) {
+            delete original.sync.chosen;
+            delete original.sync.needsIdentity;
+          }
           issue.snapshot=original;
           next=original;
-        } else delete next.sync.needsIdentity;
+        } else {
+          delete next.sync.needsIdentity;
+          delete next.sync.chosen;
+        }
         commit(s=>{
           if(existing) s.trips[s.trips.findIndex(t=>t.id===id)]=next;
           else s.trips.push(next);

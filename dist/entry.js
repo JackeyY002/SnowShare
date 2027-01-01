@@ -55,7 +55,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const input = $('#expense-amount');
   const checkboxes = [...form.querySelectorAll('input[name="participant"]')];
   const toggle = $('#toggle-all');
-  const amount = () => toCents(input.value.trim().replace(/^\.(?=\d)/, '0.'));
+  const amount = () => toCents(input.value);
   function calculate() {
     const cents = amount();
     if (!cents) throw new Error('金额要大于 0。');

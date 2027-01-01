@@ -10,7 +10,8 @@ export const CURRENCIES = { CNY: '人民币 CNY', USD: '美元 USD', CAD: '加�
 export const MAX_AMOUNT = 100_000_000;
 export const uid = () => globalThis.crypto.randomUUID();
 export function toCents(value, limit = MAX_AMOUNT) {
-  const text = String(value).trim();
+  // Some mobile decimal keyboards only offer a comma. Reject grouping separators.
+  const text = String(value).trim().replace(/^(\d*),(\d{1,2})$/, '$1.$2').replace(/^\.(?=\d)/,'0.');
   if (!/^\d+(\.\d{1,2})?$/.test(text)) throw new Error('金额最多填写两位小数。');
   const [whole, fraction = ''] = text.split('.');
   const result = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
