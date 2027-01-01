@@ -943,7 +943,16 @@ async function importJSON(file) {
   const parsed=await readBackup(file);
   if (current!==profile || !profile) return;
   confirmModal('导入云端','将 '+parsed.trips.length+' 趟旅程另存到「'+esc(profile.nickname)+'」的账号。原有旅程不会被覆盖。重复导入同一文件会核对已有副本。',async()=>{
-    const active=await restoreBackup(current.account,parsed,applyTrip);
+    const skipped=[];
+    const active=await restoreBackup(current.account,parsed,applyTrip,(index,name)=>skipped.push({index,name}));
+    if (current!==profile) return;
+    if (skipped.length) {
+      openModal('已核对 '+(parsed.trips.length-skipped.length)+' 趟，跳过 '+skipped.length+' 趟','',
+        `<p>以下副本已变更或删除。已保留当前状态，没有覆盖或重新创建。</p>
+         <ol id="import-skipped" class="migration-list">${skipped.map(row=>'<li value="'+row.index+'">'+esc(row.name)+'</li>').join('')}</ol>`,
+        '<button class="button primary" data-action="close-modal">完成</button>');
+      return;
+    }
     enterJourney(active);
     notify('已核对并导入 '+parsed.trips.length+' 趟旅程');
   });
