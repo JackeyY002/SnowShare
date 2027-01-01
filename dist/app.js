@@ -572,8 +572,10 @@ function expenseModal(id,refundOf) {
         if(index<0) current.expenses.push(expense);
         else current.expenses[index]=expense;
       });
-      const reference=intent.comparison && !intent.comparison.keep?intent.comparison.row.id:expense.id;
-      const present=checking && trip().expenses.find(e=>e.id===reference);
+      const kept=intent.comparison && !intent.comparison.keep;
+      const multiple=kept && intent.checkProxy && intent.comparison.priorCount>1 ? intent.comparison.priorCount : 0;
+      const reference=kept?intent.comparison.row.id:expense.id;
+      const present=checking && !multiple && trip().expenses.find(e=>e.id===reference);
       if (present) reviewedExpense={book:viewId,me:trip().me,row:present};
       closeModal();
       if (!existing || present) setPage('overview');
@@ -581,6 +583,8 @@ function expenseModal(id,refundOf) {
         notify('已保存，修改后不再符合查找条件。');
       }
       if (checking) {
+        // Confirmation protects the whole set. It cannot identify one ticket.
+        if (multiple) return notify('已保留原来的 '+multiple+' 笔，没有新增。');
         if(!present) {
           notify('已核对，这笔记录已不存在。没有重新记入。');
           return;
@@ -1294,13 +1298,16 @@ function updateManualCopy() {
   $('#modal .modal-head p').hidden=!!reason;
   if(reason && warning.textContent!==reason) warning.textContent=reason;
   if(reason && !field.disabled) {
-    copy.range=[field.selectionStart,field.selectionEnd];
+    copy.focused=document.activeElement===field;
+    copy.range=[field.selectionStart,field.selectionEnd,field.selectionDirection];
     copy.scroll=field.scrollTop;
     field.value='';
     field.disabled=true;
   } else if(!reason && field.disabled) {
     field.value=text;
     field.disabled=false;
+    if (copy.focused && (!document.activeElement || document.activeElement===document.body ||
+        document.activeElement===$('#modal'))) field.focus({preventScroll:true});
     field.setSelectionRange(...copy.range);
     field.scrollTop=copy.scroll;
   }

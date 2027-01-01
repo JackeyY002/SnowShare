@@ -4,6 +4,7 @@ import {assert,run,url,device,register,expense,save,action,click,close,latest,re
   modalClosed,net,inspect,fit,shot} from './cloud-fixture.mjs';
 import {seedBooks} from './seed-books.mjs';
 import {demoState,allocate} from '../dist/ledger.js';
+import {BUILD_VERSION} from '../dist/version.js';
 const sample=demoState().trips[0],names=['安','博','晨','丁'];
 const members=sample.members.slice(0,4).map((m,i)=>({...m,name:names[i]}));
 const charges=Array.from({length:16},(_,i)=>({...sample.expenses[0],id:'solo'+i,amount:100,payer:'p1',
@@ -12,7 +13,8 @@ const firstDay=new Date('2027-01-01T18:00:00Z'),later=new Date('2027-01-02T18:00
 const wake=async p=>p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
 const fail=async p=>{await p.waitForSelector('#form-error.visible');assert.match(await p.innerText('#form-error'),/变化|变更|撤销|核对/);};
 await run(async()=>{
-  for(const mode of ['filtered','two','bothLost','another','edit','remove','different','named','self','late','absent','rounding','third']){
+  const cases=['filtered','two','bothLost','another','edit','remove','different','named','self','late','absent','rounding','third','third-real'];
+  for(const mode of process.argv[2]==='--many'?cases.slice(-2):cases){
     const user='host'+mode;
     const reverse=mode==='rounding';
     const old={...charges[0],id:'original',title:'支出',payer:'p2',date:'2027-01-01',amount:1801,
@@ -26,7 +28,7 @@ await run(async()=>{
     await b.waitForSelector('#expenses-region');
     const payer=mode==='absent'?2:1,group=mode==='different'?[0,1,2]:undefined;
     if(!reverse){await expense(b,'18.01','',payer,group);await save(b);}
-    if(mode==='third'){await expense(b,'18.01','',null);await save(b);}
+    if(mode.startsWith('third')){await expense(b,'18.01','',null);await save(b);}
     const book=await latest(a,id),ticket=book.expenses.at(-1);
     assert.equal(ticket.payer,members[payer].id);
     if(mode==='filtered'){
@@ -40,11 +42,11 @@ await run(async()=>{
     p.on('request',r=>{if(r.method()==='PUT')puts++;});
     await expense(p,'18.01',mode==='named'?'返程':'',mode==='self'?null:payer,mode==='different'?[1,2,3]:undefined);
     await click(p,'.save-expense');
-    let extra=['different','named','self','late','absent','two','bothLost'].includes(mode);
+    const extra=['different','named','self','late','absent','two','bothLost','third-real'].includes(mode);
     if(!['different','named','self','late','absent'].includes(mode)){
       await p.waitForSelector('#compare-existing');assert.equal(puts,0);await fit(p);
       const message=await p.innerText('.compare-rows');
-      for(const word of ['博','18.01','保存支出','2027-01-01','已有 '+(mode==='third'?2:1)+' 笔'])assert(message.includes(word));
+      for(const word of ['博','18.01','保存支出','2027-01-01','已有 '+(mode.startsWith('third')?2:1)+' 笔'])assert(message.includes(word));
       assert(!message.includes('转账'));
       if(reverse)assert(message.includes('尾分'));
       if(mode==='filtered'){
@@ -72,6 +74,21 @@ await run(async()=>{
       }
       await click(p,extra?'#compare-both':'#compare-existing');
       if(mode==='bothLost'){await p.waitForSelector('#form-error.visible');await click(p,'.save-expense');}
+      if(mode==='third'){
+        const marked=p.locator('[data-reconciled]'),actual=await marked.count();
+        console.log('kept two, highlighted individual rows',actual);
+        if(BUILD_VERSION.version==='2.7.10'){
+          assert.equal(actual,1);assert.equal(await marked.getAttribute('data-edit-expense'),ticket.id);
+        }else {
+          assert.equal(actual,0);assert.match(await p.innerText('#toast'),/已保留.*2 笔/);
+        }
+        await shot(p,'kept-both');
+      }
+      if(mode==='third-real'){
+        const identified=await p.getAttribute('[data-reconciled]','data-edit-expense');
+        assert.equal(identified,(await latest(b,id)).expenses.at(-1).id);
+        assert.notEqual(identified,ticket.id);
+      }
       if(!extra && mode!=='third')assert.equal(await p.getAttribute('[data-reconciled]','data-edit-expense'),ticket.id);
     }
     await modalClosed(p);await ready(p);assert.equal(puts,extra?1:0);
