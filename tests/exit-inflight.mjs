@@ -106,10 +106,21 @@ await run(async()=>{
         }
       }
       if(!offline)assert(blocked>0);
+      if(!before){
+        if(mode==='lost-list'||mode==='offline-empty')await p.keyboard.press('Escape');
+        else if(mode==='shown-list')await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
+        else await close(p);
+        await p.waitForSelector('#modal',{state:'hidden'});
+        const priorVisible=await p.evaluate(()=>!!document.querySelector('.profile-button,.journey,.ledger,[data-trip],.expense-row') ||
+          /私密雪旅|雪季 1|73\.19|旧同伴/.test(document.body.innerText));
+        console.log(mode,'previous page visible after dismiss',priorVisible);
+        await shot(p,'exit-closed-'+mode);
+        assert.equal(priorVisible,BUILD_VERSION.version==='2.7.12');
+      }
     }finally{release.release();later.release();}
     if(offline)await p.evaluate(()=>window.dispatchEvent(new Event('online')));
     if(owner){
-      await p.waitForFunction(()=>!document.querySelector('.journey,.exit-guide,[data-review],#empty-review'));
+      await p.waitForSelector('#journeys');await p.waitForFunction(()=>!document.querySelector('.journey,.exit-guide,[data-review],#empty-review'));
       await owner.context().close();
     }else await p.waitForSelector('a[href^="/signin-with-chatgpt"]');
     assert.equal(deletes,0);await inspect(p);await p.context().close();
