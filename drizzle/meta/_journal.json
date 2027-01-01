@@ -8,6 +8,13 @@
       "when": 1798766980788,
       "tag": "0000_cynical_agent_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798776383769,
+      "tag": "0001_cloud_accounts",
+      "breakpoints": true
     }
   ]
 }

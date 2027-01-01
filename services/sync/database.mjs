@@ -21,12 +21,25 @@ export function openDatabase(filename) {
       throw error;
     }
   }
+  db.exec('PRAGMA foreign_keys=ON');
   return {
+    batch(statements) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map(s => s.run());
+        db.exec('COMMIT');
+        return results;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
     prepare(sql) {
       const statement = db.prepare(sql);
       return {
         bind(...values) {
           return {
+            all: () => ({results: statement.all(...values)}),
             first: () => statement.get(...values) || null,
             run: () => ({ meta: statement.run(...values) }),
           };

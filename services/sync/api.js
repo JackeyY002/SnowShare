@@ -1,31 +1,27 @@
 import { validateState } from '../../dist/ledger.js';
-import { sharedData } from '../../dist/shared.js';
+import { sharedData, nicknameKey } from '../../dist/shared.js';
 
 const maxSize = 512 * 1024;
-const validKey = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
+const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const utf8 = new TextEncoder();
 async function digest(value) {
   const bytes = await crypto.subtle.digest('SHA-256', utf8.encode(value));
   return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
 }
 const reply = (body, status = 200) => Response.json(body, {
-  status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  status, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 const error = (status, message) => reply({ error: message }, status);
-const missing = () => error(404, '邀请链接已失效，或行程已停止共享。');
-const stale = () => error(409, '有新的账本内容，请先同步。');
+const missing = () => error(404, '无法访问这趟旅程，请向发起人索取新邀请。');
+const stale = () => error(409, '云端内容已变化，请重新核对。');
+const invalidTrip = () => error(422, '请核对同行人、金额和分摊。');
+const validName = name => typeof name === 'string' && name.trim() && name.length <= 24 && !/[\x00-\x1f\x7f]/.test(name);
+const full = () => error(422, '账号最多可加入 100 趟旅程。');
+const changed = result => result.meta.changes === 1;
 
-function verified(trip, room) {
-  try {
-    const clean = sharedData(trip);
-    validateState({ version: 1, active: room, trips: [{ ...clean, id: room, me: clean.members[0].id }] });
-    return clean;
-  } catch { return null; }
-}
-
-async function readBody(request) {
-  if (!request.headers.get('content-type')?.startsWith('application/json')) return null;
-  if (!request.body || Number(request.headers.get('content-length')) > maxSize) return null;
+async function requestData(request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json' ||
+      !request.body || Number(request.headers.get('content-length')) > maxSize) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let size = 0, text = '';
@@ -39,78 +35,172 @@ async function readBody(request) {
   try { return JSON.parse(text + decoder.decode()); } catch { return null; }
 }
 
-// The capability is in a header, never a URL query or a trip payload.
+function verified(trip, id, me, old) {
+  try {
+    const clean = sharedData(trip);
+    validateState({ version: 1, active: id, trips: [{ ...clean, id, me }] });
+    const before = new Map(old?.members.map(m => [m.id, nicknameKey(m.name)]));
+    const seen = new Map();
+    for (const m of clean.members) {
+      const key = nicknameKey(m.name), other = seen.get(key);
+      if (other && (before.get(other) !== key || before.get(m.id) !== key)) return null;
+      seen.set(key, m.id);
+    }
+    return clean;
+  } catch { return null; }
+}
+
+// The platform ID is injected by Sites. Neither a nickname, an invitation nor the
+// account guard sent back by the tab can authenticate a visitor.
 export async function handleApi(request, db) {
-  if (!db) return error(503, '共享服务暂不可用。');
-  const url = new URL(request.url);
-  const match = url.pathname.match(/^\/api\/trips\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/);
-  if (!match) return missing();
-  const key = request.headers.get('x-snowshare-key');
-  if (!validKey(key)) return missing();
-  const origin = request.headers.get('origin');
-  if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== url.origin)) return missing();
-  const room = match[1], method = request.method;
-  const token = await digest(key);
+  const url = new URL(request.url), method = request.method, headers = request.headers;
+  const subject = headers.get('oai-authenticated-user-id');
+  if (!subject || !headers.get('oai-authenticated-user-email')) return error(401, '请登录雪伴。');
+  const origin = headers.get('origin');
+  if ((origin && origin !== url.origin) || headers.get('sec-fetch-site') === 'cross-site') {
+    return error(403, '请从雪伴站内操作。');
+  }
+  if (!db) return error(503, '云端暂时无法连接。');
+  const account = await digest('snowshare-v2/' + subject);
+  const query = (sql,...args) => db.prepare(sql).bind(...args);
   const now = Date.now();
-  const input = method === 'GET' ? null : await readBody(request);
-  if (method !== 'GET' && !input) return error(400, '请检查账本格式和大小，每个共享行程上限为 512 KB。');
-  if (method === 'POST') {
-    const trip = verified(input.trip, room);
-    if (!trip || !validKey(input.invite) || input.invite === key) return error(422, '无法共享，请核对行程内容。');
-    const result = await db.prepare(
-      'INSERT OR IGNORE INTO shared_trips(id, owner, editor, revision, body, modified) VALUES(?,?,?,1,?,?)'
-    ).bind(room, token, await digest(input.invite), JSON.stringify(trip), now).run();
-    if (result.meta.changes === 1) return reply({ revision: 1, modified: now }, 201);
-    // A lost response can be safely retried with the same room and owner.
-    const existing = await db.prepare('SELECT revision FROM shared_trips WHERE id=? AND owner=?').bind(room,token).first();
-    return existing ? reply({ retry: true, revision: existing.revision }) : stale();
+  const profile = await query('SELECT nickname FROM accounts WHERE id=?',account).first();
+  if (url.pathname === '/api/account' && method === 'GET') {
+    return reply({account, nickname:profile?.nickname || null});
   }
-  const ownerOnly = method === 'PATCH' || method === 'DELETE';
-  const since = Number(url.searchParams.get('since'));
-  const row = await db.prepare(
-    'SELECT revision, modified, owner, CASE WHEN revision = ? THEN NULL ELSE body END AS body FROM shared_trips WHERE id=? AND (owner=? OR editor=?)'
-  ).bind(method === 'GET' && Number.isSafeInteger(since) ? since : 0, room, token, token).first();
-  if (!row || (ownerOnly && row.owner !== token)) return missing();
+  if (headers.get('x-snowshare-account') !== account) return error(401,'登录账号已变化，请重新打开雪伴。');
+  const input = method === 'GET' ? {} : await requestData(request);
+  if (!input || typeof input !== 'object') return error(400,'请核对提交格式，每趟旅程上限为 512 KB。');
+  if (url.pathname === '/api/account' && ['POST','PATCH'].includes(method)) {
+    if (!validName(input.nickname)) return error(422,'昵称需要 1–24 个字符。');
+    const name = input.nickname.trim();
+    if (method === 'POST') {
+      const registered = await query('INSERT OR IGNORE INTO accounts(id,nickname,created) VALUES (?,?,?)',account,name,now).run();
+      if (!changed(registered)) return error(409,'已经注册，请刷新进入你的旅程。');
+    } else {
+      if (!profile) return error(403,'请先注册雪伴。');
+      await query('UPDATE accounts SET nickname=? WHERE id=?',name,account).run();
+    }
+    return reply({account,nickname:name},method === 'POST' ? 201 : 200);
+  }
+  if (!profile) return error(403,'请先注册雪伴。');
+  if (url.pathname === '/api/account' && method === 'DELETE' && input.confirm === true) {
+    const result=await query('DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM journey_access WHERE account=?)',account,account).run();
+    return changed(result)?reply({deleted:true}):error(409,'请先处理账号中的旅程。');
+  }
+  if (url.pathname === '/api/books' && method === 'GET') {
+    const {results} = await query('SELECT j.id,j.revision FROM journey_access a JOIN journeys j ON j.id=a.journey WHERE a.account=? ORDER BY j.created,j.id',account).all();
+    return reply({books:results});
+  }
+  const match = url.pathname.match(/^\/api\/(books|join|legacy)\/([^/]+)$/);
+  if (!match || !uuidPattern.test(match[2])) return missing();
+  const [,kind,id] = match;
+  const key = headers.get('x-snowshare-key');
+  if (kind === 'legacy') {
+    if (method !== 'GET' || !key || !/^[a-f0-9]{64}$/.test(key)) return missing();
+    const hash = await digest(key);
+    const old = await query('SELECT body FROM shared_trips WHERE id=? AND (owner=? OR editor=?)',id,hash,hash).first();
+    return old ? reply({trip:sharedData(JSON.parse(old.body))}) : missing();
+  }
+  const quota = '(SELECT COUNT(*) FROM journey_access WHERE account=?)<100';
+  const canJoin = async () => (await query('SELECT COUNT(*) AS n FROM journey_access WHERE account=?',account).first()).n < 100;
+
+  if (kind === 'books' && method === 'POST') {
+    const trip = verified(input.trip,id,input.me);
+    if (!trip) return invalidTrip();
+    const body = JSON.stringify(trip);
+    // Both statements run in a single D1 transaction. A retry cannot reassign ownership.
+    const [added] = await db.batch([
+      query('INSERT OR IGNORE INTO journeys(id,owner,body,revision,created,modified) SELECT ?,?,?,1,?,? WHERE '+quota,
+        id,account,body,now,now,account),
+      query('INSERT OR IGNORE INTO journey_access(journey,account,member) SELECT id,owner,? FROM journeys WHERE id=? AND owner=? AND revision=1',
+        input.me,id,account)
+    ]);
+    if (changed(added)) return reply({id},201);
+    const prior = await query('SELECT body FROM journeys WHERE id=? AND owner=?',id,account).first();
+    if (prior?.body === body) return reply({id});
+    return await canJoin() ? stale() : full();
+  }
+  const own = 'SELECT j.*, a.member AS me FROM journeys j JOIN journey_access a ON a.journey=j.id WHERE j.id=? AND a.account=?';
+  const row = await query(own,id,account).first();
+  const inviteKey = seed => digest('link/' + id + '/' + seed);
+  if (kind === 'join') {
+    if (row) return reply({joined:true,id});
+    const entry = await query('SELECT body,revision,invite FROM journeys WHERE id=?',id).first();
+    if (!entry?.invite || !key || await inviteKey(entry.invite) !== key) return missing();
+    const data = sharedData(JSON.parse(entry.body));
+    const claimed = (await query('SELECT member FROM journey_access WHERE journey=?',id).all()).results.map(r=>r.member);
+    if (method === 'GET') return reply({name:data.name,revision:entry.revision,members:data.members.filter(m=>!claimed.includes(m.id))});
+    if (method !== 'POST' || entry.revision !== input.revision) return stale();
+    if (!await canJoin()) return full();
+    let member = input.member;
+    if (input.name !== undefined) {
+      if (!validName(input.name)) return error(422,'请填写昵称。');
+      if (data.members.some(m=>nicknameKey(m.name)===nicknameKey(input.name))) return error(422,'昵称已存在，请选择名单中的名字或换一个昵称。');
+      member = crypto.randomUUID();
+      data.members.push({id:member,name:input.name.trim()});
+    }
+    if (!data.members.some(m=>m.id===member) || claimed.includes(member)) return stale();
+    if (!verified(data,id,member,JSON.parse(entry.body))) return invalidTrip();
+    if (utf8.encode(JSON.stringify(data)).length > maxSize - 256) return error(422,'旅程已达到容量上限。');
+    const [linked,advanced] = await db.batch([
+      query('INSERT OR IGNORE INTO journey_access(journey,account,member) SELECT id,?,? FROM journeys WHERE id=? AND revision=? AND invite=? AND '+quota,
+        account,member,id,entry.revision,entry.invite,account),
+      query('UPDATE journeys SET body=?,revision=revision+1,modified=? WHERE id=? AND revision=? AND invite=? AND EXISTS (SELECT 1 FROM journey_access WHERE journey=? AND account=? AND member=?)',
+        JSON.stringify({...JSON.parse(entry.body),members:data.members}),now,id,entry.revision,entry.invite,id,account,member)
+    ]);
+    return changed(linked) && changed(advanced) ? reply({joined:true,id}) : stale();
+  }
+  if (!row) return missing();
+  const owner = row.owner === account;
+  const prior = JSON.parse(row.body);
+  const claimed = (await query('SELECT member FROM journey_access WHERE journey=?',id).all()).results.map(r=>r.member);
   if (method === 'GET') {
-    const result = {revision:row.revision, modified:row.modified};
-    if (row.body) {
-      const stored = JSON.parse(row.body);
-      result.trip = sharedData(stored);
-      const attempt = request.headers.get('x-snowshare-write');
-      if (attempt) {
-        // A receipt only answers whether this specific request won the revision.
-        // Never return other writers' IDs or treat them as credentials.
-        result.applied = stored.receipts?.[since + 1] === attempt ? true :
-          row.revision - since <= 128 ? false : null;
-      }
-    }
-    return reply(result);
+    const attempt = headers.get('x-snowshare-write');
+    return reply({trip:{id, ...sharedData(prior), me:row.me,
+      sync:{owner,shared:!!row.invite,revision:row.revision,modified:row.modified,claimed}},
+      ...(attempt ? {applied:Object.values(prior.receipts || {}).includes(attempt)} : {})});
   }
-  if (input.revision !== row.revision) return stale();
-  let result;
+  if (method === 'PUT' && uuidPattern.test(input.writeId) && Object.values(prior.receipts || {}).includes(input.writeId)) {
+    return reply({id,alreadySaved:true});
+  }
+  if (row.revision !== input.revision) return stale();
+  const rev = row.revision;
   if (method === 'DELETE') {
-    // Erase content and credentials but reserve the opaque ID. A late retry of
-    // the original POST must never recreate a stopped room or its invitations.
-    result = await db.prepare("UPDATE shared_trips SET owner='', editor='', body='{}', revision=revision+1, modified=? WHERE id=? AND owner=? AND revision=?")
-      .bind(now, room, token, row.revision).run();
-  } else if (method === 'PATCH') {
-    if (!validKey(input.invite) || input.invite === key) return error(422, '新邀请无效。');
-    result = await db.prepare('UPDATE shared_trips SET editor=?, revision=revision+1, modified=? WHERE id=? AND owner=? AND revision=?')
-      .bind(await digest(input.invite), now, room, token, row.revision).run();
-  } else if (method === 'PUT') {
-    const trip = verified(input.trip, room);
-    if (!trip) return error(422, '成员、金额或分摊无效。');
-    const prior = JSON.parse(row.body);
-    if (trip.currency !== prior.currency) return error(422, '共享行程不能更改币种。');
-    if (input.writeId != null && (typeof input.writeId !== 'string' || !/^[a-f0-9-]{36}$/.test(input.writeId))) {
-      return error(400, '无效的保存请求。');
-    }
-    // Keep a bounded retry window inside the same atomic row as the shared snapshot.
-    const receipts = Object.fromEntries(Object.entries(prior.receipts || {})
-      .filter(([revision])=>Number(revision)>row.revision+1-128));
-    if (input.writeId) receipts[row.revision+1] = input.writeId;
-    result = await db.prepare('UPDATE shared_trips SET body=?, revision=revision+1, modified=? WHERE id=? AND revision=? AND (owner=? OR editor=?)')
-      .bind(JSON.stringify({...trip,receipts}), now, room, row.revision, token, token).run();
-  } else return error(405, '不支持的操作。');
-  return result.meta.changes === 1 ? reply({ revision: row.revision + 1, modified: now }) : stale();
+    if (!owner) return missing();
+    const deleted = await query('DELETE FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev).run();
+    return changed(deleted) ? reply({deleted:true}) : stale();
+  }
+  if (method === 'PUT') {
+    const trip = verified(input.trip,id,row.me,prior);
+    if (!trip || trip.currency !== prior.currency || !uuidPattern.test(input.writeId)) return invalidTrip();
+    if (claimed.some(k=>!trip.members.some(m=>m.id===k))) return error(422,'已有账号认领的成员不能移除。');
+    const receipts = Object.fromEntries(Object.entries(prior.receipts || {}).filter(([r])=>Number(r)>rev+1-128));
+    receipts[rev+1]=input.writeId;
+    const result = await query('UPDATE journeys SET body=?,revision=revision+1,modified=? WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM journey_access WHERE journey=? AND account=?)',
+      JSON.stringify({...trip,receipts}),now,id,rev,id,account).run();
+    return changed(result) ? reply({id}) : stale();
+  }
+  if (method !== 'PATCH') return error(405,'不支持的操作。');
+  const action = input.action;
+  if (action === 'identity' || (action === 'leave' && !owner)) {
+    if (action === 'identity' && (!prior.members.some(m=>m.id===input.member) || claimed.includes(input.member))) return stale();
+    const condition = ' WHERE journey=? AND account=? AND EXISTS(SELECT 1 FROM journeys WHERE id=? AND revision=?)';
+    const edit = action === 'identity'
+      ? query('UPDATE journey_access SET member=?'+condition,input.member,id,account,id,rev)
+      : query('DELETE FROM journey_access'+condition,id,account,id,rev);
+    const [updated] = await db.batch([edit, query('UPDATE journeys SET revision=revision+1,modified=? WHERE id=? AND revision=?',now,id,rev)]);
+    return changed(updated) ? reply({id}) : stale();
+  }
+  if (!owner || !['invite','rotate','stop'].includes(action)) return missing();
+  if (action === 'invite' && row.invite) return reply({key:await inviteKey(row.invite)});
+  const seed = action === 'stop' ? null : crypto.randomUUID()+crypto.randomUUID();
+  const statements = [];
+  if (action !== 'invite') {
+    statements.push(query('DELETE FROM journey_access WHERE journey=? AND account<>? AND EXISTS(SELECT 1 FROM journeys WHERE id=? AND owner=? AND revision=?)',
+      id,account,id,account,rev));
+  }
+  statements.push(query('UPDATE journeys SET invite=?,revision=revision+1,modified=? WHERE id=? AND owner=? AND revision=?',seed,now,id,account,rev));
+  const results = await db.batch(statements);
+  return changed(results.at(-1)) ? reply(seed ? {key:await inviteKey(seed)} : {id}) : stale();
 }
