@@ -263,7 +263,7 @@ for(const key of ['expenses','transfers'])for(const path of ['back-cancelled','b
 for (const field of ['expenses','transfers']) for(const keep of [true,false]) for(const when of ['earlier','during','unrelated']){
   test(field+' compare with existing ID, '+when+', keep='+keep,async t=>{
     const {base,expense,payment,write}=await setup(t);
-    const local=field==='expenses'?{...expense,title:'支出',amount:8401,shares:allocate(8401,['p1','p2','p3'])}:payment;
+    const local=field==='expenses'?{...expense,title:'加油',amount:8401,shares:allocate(8401,['p1','p2','p3'])}:payment;
     const original={...local,id:uid()};
     const change=e=>{
       e.amount--;

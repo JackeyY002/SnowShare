@@ -89,7 +89,7 @@ export function mergeTrip(base, local, remote) {
   const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
   const duplicates = matches('transfers',paymentKey,[0,-1,1]);
   if(duplicates.length) conflicts.push('疑似重复转账');
-  // Titles are optional. Equal financial details with one generic label
+  // Older titles were optional. Equal financial details with one generic label
   // call for a decision, never automatic removal of an equal second receipt.
   // A missing charge can be entered by hand just after midnight while a
   // second person restores yesterday's receipt. Ask only on a new collision.

@@ -324,7 +324,7 @@ function expenses(t) {
     return `${date}<button class="expense-row" data-edit-expense="${e.id}"${marked?' data-reconciled="true"':''}>
       ${avatar(payer.id)}
       <span class="txn-title">${marked?'<small class="receipt-tag">本次核对</small>':''}<strong>${named?esc(e.title):summary}</strong>
-        <small>${named?summary+' · ':''}${split}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
+        <small>${named?summary+' · ':''}${split}${e.photo?' · 有小票':''}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
       <span class="sr-only">${e.date.slice(0,4)}年${shortDate(e.date)}</span>
     </button>`;
@@ -523,6 +523,7 @@ function setPage(next) {
 
 function openModal(title, subtitle, body, footer = '', journey=viewId) {
   dismissRestore();
+  expenseDraft?.hidePhoto?.();
   modalJourney=journey;
   intent={};
   edited=false;
@@ -554,7 +555,7 @@ function dismissModal() {
   }
   closeModal();
 }
-function closeModal() { modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
+function closeModal() { expenseDraft?.hidePhoto?.(); modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
 function canDiscard() {
   if (saving) return false;
   if (intent.receiptExpired) return window.confirm('关闭会清空这次输入，不会重新提交。要关闭并核对最新账目吗？');
@@ -591,13 +592,15 @@ function expenseModal(id,refundOf) {
   const open=source ? entries.openRefund : entries.openEntry;
   expenseDraft=open({
     t, existing, source, openModal, esc, avatar, money, receiptName, today:recordedDay,
+    readPhoto:cloud.readPhoto && (()=>cloud.readPhoto(t.id,existing)),
     refundCorrection:cloud.refundCorrection,
     onRefund() {
       if (saving) return;
       if (intent.pending || edited) return formError('请先保存或核对原支出，再记退款。');
       expenseModal(null,id);
     },
-    async onSave(expense,correction) {
+    async onSave(expense,correction,attachment) {
+      intent.attachment=attachment;
       // An older editor cannot preview a change to a related receipt.
       if (existing && existing.amount!==expense.amount && hasOtherCredits(t,existing) &&
           (!cloud.refundCorrection || correction===undefined)) {
@@ -621,7 +624,12 @@ function expenseModal(id,refundOf) {
       const reference=kept?intent.comparison.row.id:expense.id;
       const present=checking && !multiple && trip().expenses.find(e=>e.id===reference);
       if (present) reviewedExpense={book:viewId,me:trip().me,row:present};
+      const ignoredExtras=kept && (attachment?.blob || expense.note);
+      const saved=trip().expenses.find(e=>e.id===expense.id);
+      const changedPhoto=!kept && expense.photo && saved?.photo!==expense.photo;
       closeModal();
+      if (ignoredExtras) notify('只保留已有记录。本次备注和小票未添加。');
+      else if (changedPhoto && saved) notify('账目已更新，请重新打开这笔账核对小票。');
       if (!existing || present) setPage('overview');
       else if (!checking && $('.expense-row[data-edit-expense="'+CSS.escape(reference)+'"]')?.hidden) {
         notify('已保存，修改后不再符合查找条件。');
@@ -1027,10 +1035,19 @@ function deleteExpense(id) {
   const rounding=correction?'为平分原单净额，会调整同单其余退款的尾分。':'';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
-    warning+rounding+esc(entries.balanceChange?.(trip().members,correction?.impact || item,null,money)),'确认删除',
+    warning+(item.photo?'小票也会一起删除。':'')+rounding+esc(entries.balanceChange?.(trip().members,correction?.impact || item,null,money)),'确认删除',
     async()=>{
       const before=trip(),index=before.expenses.findIndex(e=>e.id===id),visible=pageChange;
       intent.adjustCredits=!!correction;
+      if (item.photo && !intent.attachment) {
+        if (!cloud.readPhoto) throw new Error('请刷新后重新核对小票。');
+        // Keep the photo only for this page's short-lived undo. Once the
+        // delete succeeds there is no server endpoint for the removed image.
+        const blob=await cloud.readPhoto(before.id,item);
+        if (visible!==pageChange || document.hidden) throw new Error('请回到页面后再确认删除。');
+        intent.attachment={remove:item.photo};
+        intent.undoImage=blob;
+      }
       const written=await updateTrip(t=>{
         t.expenses=t.expenses.filter(e=>e.id!==id);
         applyCorrection(t,correction);
@@ -1039,7 +1056,7 @@ function deleteExpense(id) {
       // No replay, simultaneous deletion or merge can grant a stale undo.
       if (written && restoreExpense && index>=0 && !document.hidden && visible===pageChange &&
           after.id===before.id && after.me===before.me && after.sync.revision===before.sync.revision+1) {
-        offerRestore(item,index,after.sync.revision,hint,correction?.changes);
+        offerRestore(item,index,after.sync.revision,hint,correction?.changes,intent.undoImage);
       }
     });
   returnToEditor=editor;
@@ -1048,10 +1065,10 @@ function deleteExpense(id) {
 // Keep the last removal only in this view. Rendering another screen, opening
 // another editor or leaving the foreground discards the only action holding it.
 function dismissRestore() { $('#removed-expense')?.remove(); }
-function offerRestore(row,index,revision,hint,changes) {
+function offerRestore(row,index,revision,hint,changes,blob) {
   const region=$('#expenses-region, .balances');
   if (!region) return;
-  const panel=document.createElement('div'), operation={changes};
+  const panel=document.createElement('div'), operation={changes,attachment:blob?{blob}:undefined};
   const book=viewId, me=trip().me, owner=profile.account;
   // The previous success message may still cover the action on a short screen.
   clearTimeout(toastTimer);
@@ -1130,9 +1147,9 @@ function compareRecord(comparison) {
   const label=e=>esc(e.date+(transfer?'':' · '+e.title));
   openModal(heading,'',`<div class="compare-rows">
     <strong>${money(local.amount)} · ${esc(who)}</strong>
-    ${proxy?`<p>${esc(row.date)} 已有 ${prior} 笔相似支出</p>`:
+    ${proxy?`<p>${esc(row.date)} 已有 ${prior} 笔相似支出 · ${esc(row.title)}</p><p>这次输入　${esc(local.title)}</p>`:
       `<p>${prior>1?'已有 '+prior+' 笔，最近录入':'已有记录'}　${label(row)}</p><p>这次输入　${label(local)}</p>`}
-    <small>${note}</small>
+    <small>${note}${!transfer && (local.note || local.photo)?' 只留已有记录时，这次的备注和小票不会附上。':''}</small>
     <button id="compare-existing" class="button primary">${prior?'已记过，不再添加':'只留已有一笔'}</button>
     <button id="compare-both" class="button">${prior?'另有一笔，保存'+(credit?'退款':transfer?'转账':'支出'):'确有两笔，都保留'}</button>
     <button class="text-button" data-action="close-modal">返回修改</button>
@@ -1288,7 +1305,7 @@ function backupModal() {
       ${viewId?`<button class="backup-option" data-action="export-csv">下载当前明细 · CSV</button>`:''}`:''}
     <button class="backup-option" data-action="import-json">从 JSON 导入云端</button>
     ${hasOld?'<button class="backup-option" data-action="migrate">迁移旧版账本</button>':''}
-  </div><p class="hint">导入会新增一份仅你可见的旅程。主动下载的文件包含账目，请妥善保管。</p>`);
+  </div><p class="hint">导入会新增一份仅你可见的旅程。JSON 和 CSV 包含备注，不含小票照片。请妥善保管备份。</p>`);
 }
 
 async function importJSON(file) {
@@ -1579,6 +1596,7 @@ $('#modal').addEventListener('click',event=>{
 });
 $('#modal').addEventListener('close',()=>{
   if (!$('#modal').open) {
+    expenseDraft?.hidePhoto?.();
     returnToEditor=null;edited=false;intent={};expenseDraft=null;
     if ($('#invite-link')) checkFirstEntries();
     $('#modal').replaceChildren();
@@ -1695,6 +1713,7 @@ function helpModal() {
   const answers=[
     ['朋友发了邀请，怎么没看到名单？','请用自己的 ChatGPT 账号登录，首次只需设置昵称。回到原邀请页，或在登录的浏览器里重新打开聊天中的完整邀请。只打开首页不会加入旅程。链接失效时，请发起人重发。'],
     ['选错人或找不到名字怎么办？','点旅程标题下的成员名单，在「我是谁」切换到空闲名字。付款人、分摊和转账不会跟着改，请核对原名字的账单。名字被占时，先请同行人改回，或找发起人核对。换账号后需重开邀请。'],
+    ['如何补充备注或小票？','新支出填金额和简短描述，点常用词可直接填入。展开「备注和小票」选填，点保存才上传。同团成员都能看到，转发文字清单不会包含备注和照片。'],
     ['保存失败，要再记一笔吗？','先保留此页。联网后点「核对并重试」，或打开原账核对金额、付款人和日期。若确实重复，再删除多出的记录。转账只作记录，撤销不会退回实际付款。'],
     ['谁可以看到账本？','由 ChatGPT 验证登录，平台管理会话。雪伴在云端保存账号标识、昵称、成员关系和账目。旅程默认私有。邀请可以转发，登录后凭邀请可见旅程名和待认领名字，加入后能查看和编辑整趟账。只发给同行人。'],
     ['设备上会留下什么？','新账本和未提交的输入只在打开的页面中使用，不写入本机长期存储。关闭或刷新会丢失未保存输入。旧版账本在原浏览器手动迁移并核对后才清理。下载的备份和聊天里的邀请由你保管。'],
@@ -2159,6 +2178,7 @@ function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
       }
     }
     if (uncertain) {
+      expenseDraft?.hidePhoto?.();
       const invite=$('#invite-link');
       if (invite) invalidateInvite(latest.sync.shared);
     }
@@ -2245,6 +2265,8 @@ for(const event of ['pagehide','offline','online']) window.addEventListener(even
 document.addEventListener('visibilitychange',invalidateExit);
 for(const event of ['pagehide','offline','online']) window.addEventListener(event,dismissRestore);
 document.addEventListener('visibilitychange',dismissRestore);
+for (const event of ['pagehide','offline']) window.addEventListener(event,()=>expenseDraft?.hidePhoto?.());
+document.addEventListener('visibilitychange',()=>expenseDraft?.hidePhoto?.());
 window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
 window.addEventListener('offline',()=>{pageChange++;offline=true;paintConnection();});
 document.addEventListener('visibilitychange',()=>{pageChange++;updateManualCopy();if(!document.hidden)refresh();});

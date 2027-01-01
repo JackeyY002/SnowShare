@@ -58,7 +58,7 @@ async function interrupt(p,cents,arr,delivered) {
     if(delivered)assert((await r.fetch()).ok());
     return r.abort();
   });
-  await expense(p,money(cents),'',null,arr);
+  await expense(p,money(cents),'停车',null,arr);
   await click(p,'.save-expense');assert.match(await status(p),/核对/);assert.equal(ids.length,1);
   return {ids,rows};
 }
@@ -82,7 +82,7 @@ await run(async()=>{
   const expected=[];
   const append=(amount,payer,party)=>expected.push({amount,payer,party});
   const add=async(amount,party)=>{
-    await expense(a,money(amount),'',null,party);await save(a);append(amount,0,party);
+    await expense(a,money(amount),'停车',null,party);await save(a);append(amount,0,party);
   };
   await add(1800,[0,1]);await add(1800,[0,2]);
   await action(a,'share');await click(a,'#start-share');const link=await a.inputValue('#invite-link');await close(a);
@@ -97,7 +97,7 @@ await run(async()=>{
     assert(!('expenseCounts' in t) && !('receipts' in t));
     const net=[0,0,0,0];let sum=0;
     for(const [i,row] of t.expenses.entries()){
-      const e=expected[i];assert.equal(row.title,'支出');assert.equal(row.amount,e.amount);
+      const e=expected[i];assert.equal(row.title,'停车');assert.equal(row.amount,e.amount);
       assert.equal(row.payer,members[e.payer]);assert.equal(row.mode,'equal');
       e.id??=row.id;assert.equal(row.id,e.id);e.date??=row.date;assert.equal(row.date,e.date);
       const n=e.party.length,shares={};sum+=e.amount;net[e.payer]+=e.amount;
@@ -113,14 +113,14 @@ await run(async()=>{
   };
   verify(first);
   await opening(stale,original[1].id);await click(stale,'[data-delete-expense]');
-  await enter(draft,id);await expense(draft,'7.25','',null,[1,3]);served();
+  await enter(draft,id);await expense(draft,'7.25','停车',null,[1,3]);served();
   const staleStatus=writes(stale),draftStatus=writes(draft),heldAt=elapsed();
   await at(1);
   await join(c,link,'晨');const joined=await latest(a,id);
   assert.equal(joined.sync.revision,first.sync.revision+1);verify(joined);
   await remove(a,original[1].id);await click(a,'#restore-expense');
   await a.waitForSelector('#restore-expense',{state:'hidden'});verify(await latest(a,id));
-  await enter(fresh,id);await expense(fresh,'37.14','',null,[0,1,2,3]);const freshStatus=writes(fresh);
+  await enter(fresh,id);await expense(fresh,'37.14','停车',null,[0,1,2,3]);const freshStatus=writes(fresh);
   await at(2);
   await latest(c,id);
   const lost=await interrupt(c,1801,[0,2],true),lostAt=elapsed();
@@ -130,7 +130,7 @@ await run(async()=>{
   const notSent=await interrupt(b,1901,[1,2,3],false),retryAt=elapsed();
   await latest(a,id);await remove(a,removed.id);
   verify(await latest(a,id));
-  // 126 distinct untitled receipts, two cars and two alternating room rosters.
+  // 126 distinct named receipts, two cars and two alternating room rosters.
   for(let band=0;band<9;band++){
     await at(3+band);
     for(let j=0;j<14;j++){
@@ -170,7 +170,7 @@ await run(async()=>{
   await at(14);
   await save(fresh);append(3714,0,[0,1,2,3]);assert.deepEqual(freshStatus,[412,200]);
   const seen=await latest(b,id);verify(seen);assert(!seen.expenses.some(e=>e.amount===725 || e.id===removed.id));
-  await expense(b,'7.25','',null,[1,3]);await save(b);append(725,1,[1,3]);
+  await expense(b,'7.25','停车',null,[1,3]);await save(b);append(725,1,[1,3]);
   await at(15);
   for(const p of [a,b,fresh]){
     const t=await latest(p,id),state=verify(t);
@@ -181,5 +181,5 @@ await run(async()=>{
     await net(p,state.net);
   }
   for(const p of all){await inspect(p);await fit(p);}
-  log('PASS',BUILD_VERSION.label,'131 untitled receipts after 127/129 revision boundary',build);
+  log('PASS',BUILD_VERSION.label,'131 named receipts after 127/129 revision boundary',build);
 });

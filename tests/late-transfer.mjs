@@ -7,7 +7,7 @@ const before=BUILD_VERSION.version==='2.6.6';
 async function setup(key){
   const a=await device('own-'+key,390),b=await device('friend-'+key,360);
   await a.goto(url);await register(a,'安');await newBook(a,'一张回单','博、晨、丁');
-  await expense(a,'80','',0,[0,1]);await save(a);
+  await expense(a,'80','停车',0,[0,1]);await save(a);
   await action(a,'share');await click(a,'#start-share');
   const link=await a.inputValue('#invite-link');await close(a);
   await b.goto(link);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();

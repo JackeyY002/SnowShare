@@ -146,10 +146,10 @@ await run(async()=>{
   await latest(a,id);await net(a,firstNet);await click(a,'[data-settle]');
   assert.equal(await a.inputValue('#transfer-amount'),'20.01');
   const stale=elapsed();
-  await expense(b,'18','',1,[0,1,2]);await save(b);
+  await expense(b,'18','停车',1,[0,1,2]);await save(b);
   await at(8);
-  await expense(b,'24','',1);await save(b);
-  await expense(b,'6','',1,[3]);await save(b);
+  await expense(b,'24','停车',1);await save(b);
+  await expense(b,'6','停车',1,[3]);await save(b);
   const charges=await read();check(charges,19,30290,endNet);
   const [three,four,other]=charges.expenses.slice(-3);
   assert.deepEqual([three.shares[ids[2]],four.shares[ids[2]],other.shares[ids[2]]],[600,600,undefined]);

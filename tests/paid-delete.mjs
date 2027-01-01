@@ -11,7 +11,7 @@ await run(async()=>{
   for (const mode of ['new-payment','reversed','strangers','recorded','retry']){
     const a=await device('a-'+mode,390),b=await device('b-'+mode,360);
     await a.goto(url);await register(a,'安');await newBook(a,'朋友还款','博、晨、丁');
-    await expense(a,'200','',0,[0,1]);await save(a);
+    await expense(a,'200','住宿',0,[0,1]);await save(a);
     await action(a,'share');await click(a,'#start-share');const link=await a.inputValue('#invite-link');await close(a);
     await b.goto(link);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();
     await b.waitForSelector('#expenses-region');

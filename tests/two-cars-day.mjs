@@ -37,12 +37,12 @@ async function join(p,link,i){
 }
 const fill=async(p,n)=>{
   const [cents,,roster]=events[n];
-  await expense(p,String(cents/100),'',null,n===6?undefined:roster);
+  await expense(p,String(cents/100),'停车',null,n===6?undefined:roster);
   assert.deepEqual(await selected(p),roster);
 };
 async function returnCar(p,index){
   const [amount,payer,changed]=events[index+3];
-  await expense(p,String(amount/100),'',null);
+  await expense(p,String(amount/100),'停车',null);
   assert.deepEqual(await selected(p),all);
   await click(p,'#more-people');const opts=p.locator('[data-use-roster]');
   assert.equal(await opts.count(),3);await shot(p,'choices-'+index);
@@ -90,7 +90,7 @@ await run(async()=>{
     for(const [i,row] of t.expenses.entries()){
       const [cents,who,group]=events[i];total+=cents;
       assert.equal(row.amount,Math.abs(cents));assert.equal(row.payer,people[who]);
-      if(cents>0){assert.equal(row.title,'支出');assert.equal(row.mode,'equal');}
+      if(cents>0){assert.equal(row.title,'停车');assert.equal(row.mode,'equal');}
       else {assert.equal(row.kind,'refund');assert.equal(row.refundOf,t.expenses[5].id);}
       const part=cents/group.length;assert(Number.isInteger(part));
       assert.deepEqual(row.shares,Object.fromEntries(group.map(j=>[people[j],Math.abs(part)])));

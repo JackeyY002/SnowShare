@@ -66,7 +66,7 @@ await run(async()=>{
         await pages[i].goto('about:blank');await pages[i].goto(link);await pages[i].waitForSelector('[data-join]');
         available=await pages[i].locator('[data-join]').allInnerTexts();
         assert.deepEqual(available,names.slice(i));
-        await expense(pages[1],'18.01','',null);await save(pages[1]);
+        await expense(pages[1],'18.01','停车',null);await save(pages[1]);
       }
       await pick(i,i===3?winner:i);
       if(available){

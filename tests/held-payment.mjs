@@ -32,7 +32,7 @@ await run(async()=>{
     newPayer=await device('payer',390),audit=await device('leader',1200);
   for(const p of [owner,wrong,companion,newPayer,audit])p.setDefaultTimeout(18000);
   await owner.goto(url);await register(owner,'安');await newBook(owner,'周末订房','博、晨、丁');
-  await expense(owner,'160','',null,[0,1]);await save(owner);
+  await expense(owner,'160','住宿',null,[0,1]);await save(owner);
   await action(owner,'share');await click(owner,'#start-share');const link=await owner.inputValue('#invite-link');await close(owner);
   await join(wrong,link,'博');await join(companion,link,'晨');
   await audit.goto(url);await wait(audit,'.journey');const id=await bookId(audit);
@@ -117,7 +117,7 @@ await run(async()=>{
   await confirm(newPayer);assert.equal(puts,1);await newPayer.unroute('**/api/books/*');
   write('actual second payment reconciled ms',ms()-dropped,'one PUT');
   const gap=await latest(newPayer,id);check(gap,[1200],firstPayments,[-8000,8000,0,0]);
-  await expense(newPayer,'160','',0,[0,1]);
+  await expense(newPayer,'160','住宿',0,[0,1]);
   await at(11);
   await click(owner,'#restore-expense');await owner.waitForSelector('#restore-expense',{state:'hidden'});
   const restored=await read();check(restored,two,firstPayments,clear);
@@ -129,7 +129,7 @@ await run(async()=>{
   const verified=await read();check(verified,two,firstPayments,clear);
   assert.equal(verified.sync.revision,restored.sync.revision);
   await at(13);
-  await latest(owner,id);await expense(owner,'39.99','',null);await save(owner);
+  await latest(owner,id);await expense(owner,'39.99','住宿',null);await save(owner);
   const costs=[16000,1200,3999],last=[2999,-1000,-1000,-999];
   check(await read(),costs,firstPayments,last);
   await at(14);

@@ -33,8 +33,8 @@ await run(async()=>{
     await action(a,'share');await click(a,'#start-share');
     const link=await a.inputValue('#invite-link'),id=new URL(link).hash.slice(6).split('.')[0];await close(a);
     await c.goto(link);await register(c,'晨');await c.getByRole('button',{name:'晨',exact:true}).click();
-    await c.waitForSelector('#expenses-region');await expense(c,'90','',null);await save(c);
-    await expense(c,'40','',null,[1,2]);await save(c);
+    await c.waitForSelector('#expenses-region');await expense(c,'90','停车',null);await save(c);
+    await expense(c,'40','停车',null,[1,2]);await save(c);
     const t=await latest(c,id),ids=t.members.map(m=>m.id);
     const payments=[[0,2,8000],[1,0,5000],[1,0,4500]];
     assert.deepEqual(t.expenses.map(e=>[e.amount,ids.indexOf(e.payer),Object.values(e.shares)]),
@@ -57,7 +57,7 @@ await run(async()=>{
     await at(1);
     await b.goto(link);await register(b,'小博');await click(b,'#join-other');await click(b,'#join-submit');
     await b.waitForSelector('#expenses-region');const alias=(await latest(a,id)).members[3].id;
-    await expense(a,'120','',null);const opened=elapsed();
+    await expense(a,'120','停车',null);const opened=elapsed();
     await action(b,'manage-members');await b.selectOption('#my-identity',{label:'博'});
     await click(b,'#confirm-binding');await b.waitForSelector('#modal-title:text("你现在是")');
     assert.match(await b.innerText('#modal'),/小博.*全员平分/);await shot(b,'identity');
@@ -100,7 +100,7 @@ await run(async()=>{
     assert.equal(attempts.length,1);await a.unroute('**/api/books/*');
     log('lost reply held ms',elapsed()-lost,'one accepted 80, no stale 50 to original payee');
     await check(a,0,13000,2,zero);
-    await expense(a,'100.01','',null,[0,1]);await save(a);
+    await expense(a,'100.01','停车',null,[0,1]);await save(a);
     room=(await check(b,1,23001,2,[5000,-5000,0])).expenses[2];
     assert.deepEqual(room.shares,{[ids[0]]:5001,[ids[1]]:5000});
     await at(7);

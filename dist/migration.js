@@ -14,7 +14,7 @@ async function copyId(account, source, trip) {
 
 async function verifiedCopy(account, source, trip, me) {
   const id=await copyId(account,source,[trip,me]);
-  const stored=await createTrip({...trip,id,me});
+  const stored=await createTrip({...trip,id,me},{importing:true});
   if (!stored.sync.owner || stored.sync.shared || !same(sharedData(stored),trip) || stored.me!==me) {
     throw Object.assign(new Error('云端核对未完成，原件已保留。'),{copyChanged:stored.sync.owner});
   }

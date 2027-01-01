@@ -36,7 +36,7 @@ await run(async()=>{
   log('start',minutes,'minutes',BUILD_VERSION.version,worker);
   const a=await device('first',390),b=await device('second',320),c=await device('third',430);
   await a.goto(url);await register(a,'安');await newBook(a,'平分账目','博、晨、丁');
-  await expense(a,'18','',0,[1]);await save(a);
+  await expense(a,'18','停车',0,[1]);await save(a);
   await action(a,'share');await click(a,'#start-share');
   const link=await a.inputValue('#invite-link');await close(a);
   await receive(b,link,'博');await receive(c,link,'晨');
@@ -54,12 +54,12 @@ await run(async()=>{
     return t;
   };
   await latest(b,id);
-  for(const p of [a,b])await expense(p,'18','',0,[0,1]);
+  for(const p of [a,b])await expense(p,'18','停车',0,[0,1]);
   await save(a);await click(b,'.save-expense');await visible(b,'#compare-existing');
   const held=elapsed();log('two distinct tickets awaiting decision');
 
   await at(1);
-  await latest(c,id);await expense(c,'30','',2,[3]);await save(c);
+  await latest(c,id);await expense(c,'30','停车',2,[3]);await save(c);
   const part=await read(a,[1800,1800,3000],[2700,-2700,3000,-3000],0);
   await b.context().setOffline(true);await click(b,'#compare-existing');await visible(b,'#form-error.visible');
   assert.equal(await b.inputValue('#expense-amount'),'18');log('offline, form retained',elapsed()-held);
@@ -69,7 +69,7 @@ await run(async()=>{
   await click(b,'#compare-both');await modalClosed(b);
   const both=await read(b,[1800,1800,3000,1800],[3600,-3600,3000,-3000],0);
   assert.deepEqual(both.expenses.slice(0,3),part.expenses);
-  const second=both.expenses[3];assert.equal(second.title,'支出');assert.notEqual(second.id,part.expenses[1].id);
+  const second=both.expenses[3];assert.equal(second.title,'停车');assert.notEqual(second.id,part.expenses[1].id);
   assert.deepEqual(second.shares,{[people[0]]:900,[people[1]]:900});
   log('both anonymous receipts, IDs and halves stable',elapsed()-held);
 
@@ -81,7 +81,7 @@ await run(async()=>{
     if(r.request().method()!=='PUT')return r.fallback();
     attempts++;assert((await r.fetch()).ok());return r.abort();
   });
-  await expense(a,'6.01','',2,[0,2]);await click(a,'.save-expense');await visible(a,'#form-error.visible');
+  await expense(a,'6.01','停车',2,[0,2]);await click(a,'.save-expense');await visible(a,'#form-error.visible');
   const unknown=elapsed();log('response dropped, original still in editor on second device');
 
   await at(4);
@@ -96,7 +96,7 @@ await run(async()=>{
   await save(a);await a.unroute('**/api/books/*');assert.equal(attempts,1);
   const check=a.locator('[data-reconciled]');
   assert.equal(await check.getAttribute('data-edit-expense'),middle.expenses[4].id);
-  await expense(c,'1.01','',1,[3]);await save(c);await wake(a);
+  await expense(c,'1.01','停车',1,[3]);await save(c);await wake(a);
   await a.waitForFunction(()=>document.querySelectorAll('.expense-row').length===6);
   assert.equal(await check.getAttribute('data-edit-expense'),middle.expenses[4].id);
   log('one PUT, mark follows checked ID after unrelated write',elapsed()-unknown);
@@ -133,7 +133,7 @@ await run(async()=>{
   await payment(a);await payment(a);
   const final=await read(c,costs,cleared,3);
   assert.deepEqual(final.transfers.map(t=>t.amount).sort((x,y)=>x-y),[200,3101,3399]);
-  assert.deepEqual(final.expenses.map(e=>e.title),Array(6).fill('支出'));
+  assert.deepEqual(final.expenses.map(e=>e.title),Array(6).fill('停车'));
   log('two actual suggested transfer buttons, all zero');
 
   await at(11);

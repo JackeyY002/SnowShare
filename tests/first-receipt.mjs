@@ -34,7 +34,7 @@ async function pair(stay=false){
   const friend=count(b);
   await b.getByRole('button',{name:'博',exact:true}).click();await b.waitForSelector('#expenses-region');
   const owner=count(a);if(!stay)await latest(a,id);
-  await expense(b,'12','',null);
+  await expense(b,'12','停车',null);
   const outward=await handoff(b,a,'.expense-row');
   const seen=await a.locator('[data-edit-expense]').getAttribute('data-edit-expense');
   await click(a,'[data-edit-expense]');await a.fill('#expense-title','去程停车');
@@ -69,7 +69,7 @@ async function observe(id,mode) {
   const reading=p.waitForRequest(isIndex);
   await click(p,book);await p.waitForSelector('#expenses-region');await reading;
   if(mode==='slow')await held;
-  if(mode==='editing')await expense(p,'32.18','',null);
+  if(mode==='editing')await expense(p,'32.18','停车',null);
   if(mode==='background')await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
   if(mode==='offline')await p.context().setOffline(true);
   if(mode==='left'||mode==='reopen'){await p.goBack();await p.waitForSelector('#journeys');}

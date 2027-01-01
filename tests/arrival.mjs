@@ -47,7 +47,7 @@ await run(async()=>{
   await close(friend);
   const peer=await device('peer',430);
   await peer.goto(link);await register(peer,'林');await peer.getByRole('button',{name:'林',exact:true}).click();await peer.waitForSelector('#expenses-region');
-  await expense(peer,'12','',null);await save(peer);
+  await expense(peer,'12','停车',null);await save(peer);
   const base=await latest(owner,id);
   assert.equal(base.expenses.length,2);assert.equal(base.sync.claimed.length,3);
   assert.deepEqual(base.expenses.map(e=>e.amount),[60000,1200]);

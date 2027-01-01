@@ -41,7 +41,7 @@ await run(async()=>{
     await action(p,'manage-members');await check(p,'zoom-members-'+width);
     await p.selectOption('#my-identity',{label:'阿雪'});await check(p,'zoom-switch-'+width);
     await click(p,'#modal [data-action=manage-members]');await close(p);
-    await expense(p,'12','',null);await check(p,'zoom-amount-'+width);
+    await expense(p,'12','停车',null);await check(p,'zoom-amount-'+width);
     await save(p);
     await action(p,'account');await check(p,'zoom-account-'+width);
     await action(p,'delete-account');await check(p,'zoom-exit-'+width);

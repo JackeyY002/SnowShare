@@ -51,7 +51,7 @@ await run(async()=>{
     await modalClosed(p);await ready(p);
     assert.deepEqual((await read()).expenses,expenses.slice(0,-1));assert.equal(writes,mode==='other-pay'?2:1);
     if(before){
-      assert(!await p.isVisible(undo));await expense(p,'18','',null);await save(p);
+      assert(!await p.isVisible(undo));await expense(p,'18','停车',null);await save(p);
       const fresh=await latest(p,id);const last=fresh.expenses.at(-1);
       assert.notEqual(last.id,second.id);assert.notEqual(last.date,second.date);
       await net(p,[2250,-1350,-450,-450]);

@@ -45,6 +45,8 @@ await run(async()=>{
       document.querySelector('#modal').addEventListener('close',()=>resolve(true),{once:true});
     }));
     await p.locator('#expense-amount').press('Enter');
+    assert.equal(await p.evaluate(()=>document.activeElement.id),'expense-title');
+    await p.fill('#expense-title','午餐');await p.locator('#expense-title').press('Enter');
     await modalClosed(p);await closed;await ready(p);
     const focused=await p.evaluate(()=>document.activeElement.dataset.action==='add-expense');
     await measure('overview');

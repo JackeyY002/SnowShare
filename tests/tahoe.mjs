@@ -117,7 +117,7 @@ async function route(solo) {
     assert.match(await c.innerText('#form-error'),/还没保存/);
     await inspect(c);
   } else await save(c);
-  await expense(l,'60','',null);await save(l);
+  await expense(l,'60','停车',null);await save(l);
   if(solo) {
     assert.equal((await latest(l,id)).expenses.length,4);
     await c.context().setOffline(false);

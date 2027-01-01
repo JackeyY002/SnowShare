@@ -11,7 +11,7 @@ await run(async()=>{
     const three=mode==='three',paid=mode==='paid';
     const p=await device('owner-'+mode,320),q=await device('friend-'+mode,390);
     await p.goto(url);await register(p,'安');await newBook(p,'原单退了两次',three?'博、晨':'博');
-    await expense(p,three?'300':'100.01','',null);await save(p);
+    await expense(p,three?'300':'100.01','住宿',null);await save(p);
     await action(p,'share');await click(p,'#start-share');
     const invite=await p.inputValue('#invite-link'),id=new URL(invite).hash.slice(6).split('.')[0];
     await close(p);await q.goto(invite);await register(q,'博');

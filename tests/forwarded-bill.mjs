@@ -46,8 +46,8 @@ await run(async()=>{
     const a=await device('leader',320),b=await device('second',1250,{client:chrome}),c=await device('third',390);
     for(const p of [a,b,c])p.setDefaultTimeout(18000);
     await a.goto(url);await register(a,'安');await newBook(a,'两趟车费','博、晨、丁');
-    await expense(a,'48','',0,[0,2]);await save(a);
-    await expense(a,'24','',1,[1,2]);await save(a);
+    await expense(a,'48','停车',0,[0,2]);await save(a);
+    await expense(a,'24','停车',1,[1,2]);await save(a);
     await expense(a,'18','个人暖贴',3,[3]);await save(a);
     await action(a,'share');await click(a,'#start-share');const link=await a.inputValue('#invite-link');await close(a);
     const id=new URL(link).hash.slice(6).split('.')[0];

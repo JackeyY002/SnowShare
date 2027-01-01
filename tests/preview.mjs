@@ -22,7 +22,7 @@ try {
   const [owner,...friends]=pages;
   if(check) {
     await register(owner,'领队');await newBook(owner,'本机演练','朋友甲、朋友乙');
-    await expense(owner,'60','',null);await save(owner);
+    await expense(owner,'60','停车',null);await save(owner);
     await action(owner,'share');await click(owner,'#start-share');
     const invite=await owner.inputValue('#invite-link');
     for(const [i,p] of friends.entries()){

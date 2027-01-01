@@ -41,7 +41,7 @@ await run(async()=>{
   if(full)await at(1);else await delay(Math.max(0,40000-elapsed()));
   const waiting=elapsed();
   await b.goto(invite);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();
-  await b.waitForSelector('#expenses-region');await expense(b,'18.01','',null);
+  await b.waitForSelector('#expenses-region');await expense(b,'18.01','停车',null);
   const arrival=b.waitForResponse(r=>r.request().method()==='PUT' && r.ok()).then(elapsed);
   await save(b);const accepted=await arrival;
   await a.waitForFunction(()=>document.querySelector('.settlement-summary strong')?.textContent.includes('$4.51'),undefined,{timeout:17000});
@@ -53,7 +53,7 @@ await run(async()=>{
   assert.equal(await a.getAttribute('[data-page=settlements]','aria-pressed'),'true');
   console.log('invite delay ms',waiting,'PUT ms',accepted,'host received ms',latency,'directory',polls.length,polls.slice(-8).join(','),'revision',source.sync.revision);
   assert(full||waiting>=39999);await shot(a,'balance-only');
-  await expense(a,'18.01','',1);await click(a,'.save-expense');
+  await expense(a,'18.01','停车',1);await click(a,'.save-expense');
   if(!before){
     await a.waitForSelector('#compare-existing');assert.equal(puts,0);
     await fit(a);await shot(a,'proxy-decision');await click(a,'#compare-existing');
@@ -65,7 +65,7 @@ await run(async()=>{
     assert.equal(t.expenses.length,count);assert.deepEqual(t.expenses[0],ticket);
     for(const e of t.expenses) {
       assert.equal(e.amount,1801);assert.equal(e.payer,ticket.payer);
-      assert.deepEqual(e.shares,ticket.shares);assert.equal(e.title,'支出');
+      assert.deepEqual(e.shares,ticket.shares);assert.equal(e.title,'停车');
     }
     await net(p,[-451,1351,-450,-450].map(n=>n*count));await inspect(p);
   }
@@ -76,7 +76,7 @@ await run(async()=>{
   const expected=[[0,1,902],[2,1,900],[3,1,900],[3,0,451],[3,1,450],[3,2,450]];
   const owed=[-902,2702,-900,-900],afterRefund=[451,450,450,-1351];
   await at(2);
-  await expense(b,'18.01','',null);await save(b);
+  await expense(b,'18.01','停车',null);await save(b);
   const pair=(await latest(b,id)).expenses;
   assert.equal(pair.length,2);assert.deepEqual(pair[0],ticket);
   assert.notEqual(pair[1].id,ticket.id);assert.deepEqual(pair[1].shares,ticket.shares);
@@ -84,7 +84,7 @@ await run(async()=>{
   await at(3);
   if(!minutes)await a.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await a.waitForFunction(()=>document.querySelector('.settlement-summary strong')?.textContent.includes('$9.02'));
-  await expense(a,'18.01','',1);await click(a,'.save-expense');await a.waitForSelector('#compare-both');
+  await expense(a,'18.01','停车',1);await click(a,'.save-expense');await a.waitForSelector('#compare-both');
   assert.match(await a.innerText('.compare-rows'),/已有 2 笔/);assert.equal(puts,0);
   const decision=elapsed();
   await at(4);

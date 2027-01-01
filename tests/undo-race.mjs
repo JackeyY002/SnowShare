@@ -119,13 +119,13 @@ await run(async()=>{
       const gap=await read();assert.deepEqual(gap.expenses,[expenses[0]]);
       if(between){deliver();await returned;}
       if(!stale){
-        await latest(b,id);await expense(b,odd?'18.01':'18','',0,[0,2]);
+        await latest(b,id);await expense(b,odd?'18.01':'18','停车',0,[0,2]);
       }
       await click(a,undo);await a.waitForSelector(undo,{state:'hidden'});
       const restored=await read();assert.deepEqual(restored.expenses,expenses);
       if(stale){
         if(plus){
-          await expense(a,'5','',3,[3]);await save(a);
+          await expense(a,'5','停车',3,[3]);await save(a);
         }
         if(aged){
           const current=await read();

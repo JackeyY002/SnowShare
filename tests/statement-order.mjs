@@ -60,7 +60,7 @@ await run(async()=>{
   const link=await a.inputValue('#invite-link'),id=new URL(link).hash.slice(6).split('.')[0];await close(a);
   await b.goto(link);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();
   await b.waitForSelector('#expenses-region');await latest(a,id);
-  await expense(a,'90','',null);await save(a);
+  await expense(a,'90','住宿',null);await save(a);
   const first=await latest(a,id);await net(a,[6000,-3000,-3000]);
   const old=await copies(a,first,30,'2027-01-01 07:30','denver');
   await action(a,'transfer');await a.selectOption('#paid-by',{index:2});await a.selectOption('#paid-to',{index:0});
@@ -94,7 +94,7 @@ await run(async()=>{
   }
   const p=await device('longCopy',320);await p.goto(url);await register(p,'安');
   await newBook(p,'山间','博、晨、丹、菲、枫、歌、彦、健、乐、萌、楠');
-  await expense(p,'120','',null);await save(p);await net(p,[11000,...Array(11).fill(-1000)]);
+  await expense(p,'120','住宿',null);await save(p);await net(p,[11000,...Array(11).fill(-1000)]);
   await p.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied');};});
   await action(p,'copy-settlement');await p.waitForSelector('#settlement-text:enabled');
   const list=(await p.inputValue('#settlement-text')).split('\n');

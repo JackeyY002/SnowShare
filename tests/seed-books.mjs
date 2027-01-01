@@ -5,7 +5,7 @@ import {sharedData} from '../dist/shared.js';
 import {handleApi} from '../services/sync/api.js';
 import {assert,url,db} from './cloud-fixture.mjs';
 export async function seedBooks(user,count,source=demoState().trips[0]) {
-  const headers={'Content-Type':'application/json','oai-authenticated-user-id':user,'oai-authenticated-user-email':user+'@example.invalid'};
+  const headers={'x-snowshare-import':'1','Content-Type':'application/json','oai-authenticated-user-id':user,'oai-authenticated-user-email':user+'@example.invalid'};
   async function use(path,method='GET',data,status=200) {
     const res=await handleApi(new Request(url+'api/'+path,{method,headers,body:data?JSON.stringify(data):undefined}),db);
     assert.equal(res.status,status,path.split('/')[0]+' '+method+' response '+res.status);

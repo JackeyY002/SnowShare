@@ -27,8 +27,8 @@ await run(async()=>{
     await b.goto(link);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();
     await b.waitForSelector('#expenses-region');
     const payer=mode==='absent'?2:1,group=mode==='different'?[0,1,2]:undefined;
-    if(!reverse){await expense(b,'18.01','',payer,group);await save(b);}
-    if(mode.startsWith('third')){await expense(b,'18.01','',null);await save(b);}
+    if(!reverse){await expense(b,'18.01','停车',payer,group);await save(b);}
+    if(mode.startsWith('third')){await expense(b,'18.01','停车',null);await save(b);}
     const book=await latest(a,id),ticket=book.expenses.at(-1);
     assert.equal(ticket.payer,members[payer].id);
     if(mode==='filtered'){
@@ -40,7 +40,7 @@ await run(async()=>{
     if(mode==='late')await p.clock.setFixedTime(later);
     let puts=0;
     p.on('request',r=>{if(r.method()==='PUT')puts++;});
-    await expense(p,'18.01',mode==='named'?'返程':'',mode==='self'?null:payer,mode==='different'?[1,2,3]:undefined);
+    await expense(p,'18.01',mode==='named'?'返程':'停车',mode==='self'?null:payer,mode==='different'?[1,2,3]:undefined);
     await click(p,'.save-expense');
     const extra=['different','named','self','late','absent','two','bothLost','third-real'].includes(mode);
     if(!['different','named','self','late','absent'].includes(mode)){
@@ -59,10 +59,10 @@ await run(async()=>{
         assert((await r.fetch()).ok());return r.abort();
       });
       if(['another','edit','remove'].includes(mode)){
-        if(mode==='another'){await expense(b,'18.01','',null);await save(b);}
+        if(mode==='another'){await expense(b,'18.01','停车',null);await save(b);}
         else {
           await click(b,'[data-edit-expense="'+ticket.id+'"]');
-          if(mode==='edit'){await b.fill('#expense-title','停车');await save(b);}
+          if(mode==='edit'){await b.fill('#expense-title','过路费');await save(b);}
           else {await click(b,'[data-delete-expense]');await click(b,'#confirm-button');await modalClosed(b);}
         }
         const mutation=await latest(b,id);

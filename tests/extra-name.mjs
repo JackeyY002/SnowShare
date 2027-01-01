@@ -9,7 +9,7 @@ await run(async()=>{
     const a=await device('leader-'+mode,390),b=await device('friend-'+mode,320);
     const real=mode==='real', names=real?'博、晨、丁':'博、晨';
     await a.goto(url);await register(a,'安');await newBook(a,'周末',names);
-    await expense(a,'90','',null,[0,1,2]);await save(a);
+    await expense(a,'90','住宿',null,[0,1,2]);await save(a);
     await net(a,real?[6000,-3000,-3000,0]:[6000,-3000,-3000]);
     await payment(a);await action(a,'share');await click(a,'#start-share');
     const invite=await a.inputValue('#invite-link'),id=new URL(invite).hash.slice(6).split('.')[0];await close(a);
@@ -20,10 +20,10 @@ await run(async()=>{
     if(real)await b.getByRole('button',{name:old,exact:true}).click();
     else {await click(b,'#join-other');await click(b,'#join-submit');}
     await b.waitForSelector('#expenses-region');
-    if(mode==='existing'){await expense(b,'9','',null,[3]);await save(b);}
+    if(mode==='existing'){await expense(b,'9','住宿',null,[3]);await save(b);}
     const joined=await latest(a,id),extra=joined.members[3].id;
     assert.equal(joined.members[3].name,old);
-    if(mode==='open')await expense(a,'120','',2);
+    if(mode==='open')await expense(a,'120','住宿',2);
     let writes=0;
     b.on('request',r=>{if(r.method()==='PUT')writes++;});
     await action(b,'manage-members');await b.selectOption('#my-identity',{label:'博'});
@@ -38,7 +38,7 @@ await run(async()=>{
     }
     if(before){
       console.log('BEFORE after switch',label.replaceAll('\n',' '));await close(b);
-      await expense(a,'120','',2);await shot(a,'next-cost');await save(a);
+      await expense(a,'120','住宿',2);await shot(a,'next-cost');await save(a);
       const wrong=await latest(b,id);assert.deepEqual(Object.values(wrong.expenses.at(-1).shares),[3000,3000,3000,3000]);
       await net(b,[0,-3000,6000,-3000]);
       console.log('BEFORE same person has two shares, combined due 60 instead of 40');
@@ -51,7 +51,7 @@ await run(async()=>{
         assert.equal(writes,0);console.log('PASS old payer has a zero net bill but still cannot be removed');
       }else if(real){
         await click(b,'#modal .modal-foot [data-action=close-modal]');await modalClosed(b);
-        assert.equal(writes,0);await expense(a,'120','',2);await save(a);
+        assert.equal(writes,0);await expense(a,'120','住宿',2);await save(a);
         const fresh=await latest(b,id);assert.deepEqual(fresh.members,start.members);
         assert.equal(fresh.expenses.at(-1).shares[extra],3000);await net(b,[0,-3000,6000,-3000]);
         console.log('PASS real fourth skier left untouched');
@@ -69,7 +69,7 @@ await run(async()=>{
           if(mode==='claim'){
             c=await device('claimant',375);await c.goto(invite);await register(c,old);
             await c.getByRole('button',{name:old,exact:true}).click();await c.waitForSelector('#expenses-region');
-          }else{await expense(a,'120','',2);await save(a);}
+          }else{await expense(a,'120','住宿',2);await save(a);}
           await click(b,'#confirm-button');await b.waitForSelector('#form-error.visible');
           assert((await b.innerText('#form-error')).includes('未移除成员'));assert.equal(writes,1);
           const fresh=await latest(a,id);
@@ -87,7 +87,7 @@ await run(async()=>{
           }
           const clean=await latest(a,id);assert.deepEqual(clean.members,start.members);
           assert.deepEqual(clean.expenses,start.expenses);assert.deepEqual(clean.transfers,start.transfers);
-          await expense(a,'120','',2);await shot(a,'next-cost');await save(a);
+          await expense(a,'120','住宿',2);await shot(a,'next-cost');await save(a);
           const final=await latest(b,id);assert.deepEqual(Object.values(final.expenses.at(-1).shares),[4000,4000,4000]);
           assert.deepEqual(final.expenses[0],start.expenses[0]);assert.deepEqual(final.transfers,start.transfers);
           assert.equal(final.me,start.members[1].id);await net(b,[-1000,-4000,5000]);await net(a,[-1000,-4000,5000]);

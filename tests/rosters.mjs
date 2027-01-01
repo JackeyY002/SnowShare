@@ -10,12 +10,12 @@ const add=async(p,amount,title,ids)=>{await expense(p,amount,title,null,ids);awa
 await run(async()=>{
   const p=await device('twelve',390);
   await p.goto(url);await register(p,names[0]);await newBook(p,'两车去雪场',names.slice(1).join('、'));
-  await expense(p,'12','',null);assert.deepEqual(await selected(p),all);
+  await expense(p,'12','停车',null);assert.deepEqual(await selected(p),all);
   assert(!await p.locator('#same-people, #more-people').count());await save(p);
   await add(p,'64.07','加油',A);
   await action(p,'add-expense');assert(!await p.locator('#more-people').count());
   await click(p,'#same-people');assert.deepEqual(await selected(p),A);
-  await p.fill('#expense-amount','1.99');await save(p);
+  await p.fill('#expense-amount','1.99');await p.fill('#expense-title','停车');await save(p);
   await add(p,'61.30','加油',B);
   await add(p,'8.47','停车',B);
   await add(p,'388','第一晚',hotel);
@@ -57,7 +57,7 @@ await run(async()=>{
   await click(p,'[data-edit-expense="'+last.id+'"]');assert(!await p.locator('#same-people, #more-people').count());await close(p);
   await add(p,'73.01','返程高速',changed);
   await p.setViewportSize({width:320,height:440});await p.evaluate(()=>document.documentElement.style.fontSize='200%');
-  await action(p,'add-expense');await p.fill('#expense-amount','0.03');await fit(p);
+  await action(p,'add-expense');await p.fill('#expense-amount','0.03');await p.fill('#expense-title','停车');await fit(p);
   await open(p);await fit(p);await shot(p,'large-options');
   const options=p.locator('[data-use-roster]');const text=await options.allInnerTexts();
   assert.equal(text.length,3);for(const label of text.slice(0,2))assert.match(label,/返程高速/);
@@ -77,7 +77,7 @@ await run(async()=>{
   await p.locator('.participant').nth(11).click();await p.locator('.participant').nth(10).click();
   assert.deepEqual(await selected(p),changed);
   await click(p,'#toggle-all');assert.deepEqual(await selected(p),all);
-  await p.fill('#expense-amount','22');await save(p);await inspect(p);
+  await p.fill('#expense-amount','22');await p.fill('#expense-title','停车');await save(p);await inspect(p);
   assert.equal(Object.keys((await latest(p,id)).expenses.at(-1).shares).length,12);
   console.log('PASS late name differentiator, escaped without lost input, one-tap latest, 3 zero-cent riders, manual change, 12 default');
 });

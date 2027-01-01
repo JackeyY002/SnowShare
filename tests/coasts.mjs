@@ -29,7 +29,7 @@ await run(async()=>{
       await b.waitForSelector('#expenses-region');
       assert.deepEqual([await day(a),await day(b)],['2026-12-31','2027-01-01']);
       const first=await latest(a,id),ids=first.members.map(m=>m.id);
-      await expense(a,'18.01','',null,[0,1]);await expense(b,'18.01','',0,[0,1]);
+      await expense(a,'18.01','停车',null,[0,1]);await expense(b,'18.01','停车',0,[0,1]);
       await save(a);const source=(await latest(a,id)).expenses[0];
       await click(b,'.save-expense');await b.waitForSelector('#compare-existing');
       const prompt=await b.innerText('.compare-rows');
@@ -43,7 +43,7 @@ await run(async()=>{
         assert.deepEqual(t.expenses.map(e=>e.date),two?['2026-12-31','2027-01-01']:['2026-12-31']);
         assert.equal(new Set(t.expenses.map(e=>e.id)).size,t.expenses.length);
         for(const e of t.expenses){
-          assert.equal(e.payer,ids[0]);assert.equal(e.amount,1801);assert.equal(e.title,'支出');
+          assert.equal(e.payer,ids[0]);assert.equal(e.amount,1801);assert.equal(e.title,'停车');
           assert.deepEqual(e.shares,{[ids[0]]:901,[ids[1]]:900});
         }
         await net(p,[amount,-amount,0,0]);await click(p,'[data-settle]');

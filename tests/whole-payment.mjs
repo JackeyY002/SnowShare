@@ -18,8 +18,8 @@ await run(async()=>{
     const id=new URL(invite).hash.slice(6).split('.')[0];
     await c.goto(invite);await register(c,'晨');await c.getByRole('button',{name:'晨',exact:true}).click();
     await c.waitForSelector('#expenses-region');
-    await expense(c,'90','',null);await save(c);
-    await expense(c,'40','',null,[1,2]);await save(c);
+    await expense(c,'90','停车',null);await save(c);
+    await expense(c,'40','停车',null,[1,2]);await save(c);
     const initial=await latest(a,id),ids=initial.members.map(m=>m.id);
     assert.deepEqual(initial.expenses.map(e=>[e.payer,e.amount,Object.values(e.shares)]),
       [[ids[2],9000,[3000,3000,3000]],[ids[2],4000,[2000,2000]]]);

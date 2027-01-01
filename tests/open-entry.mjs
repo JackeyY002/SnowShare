@@ -30,7 +30,7 @@ async function load(user){
 const warning=async p=>await p.isVisible('#edit-warning')?p.innerText('#edit-warning'):'';
 await run(async()=>{
   const {p,id,change,wake}=await load('roster');
-  await expense(p,'18.01','',null,[0,2]);
+  await expense(p,'18.01','停车',null,[0,2]);
   const independent={...example.expenses[0],title:'支出',id:randomUUID(),payer:'p2',amount:500,shares:allocate(500,['p2'])};
   await change(t=>t.expenses.push(independent));await wake();
   const other=await warning(p);
@@ -50,7 +50,7 @@ await run(async()=>{
     if(payment){
       await change(t=>t.expenses.push({...independent,payer:'p1',shares:{p2:500}}));
       await latest(p,id);await net(p,[500,-500,0]);await click(p,'[data-settle]');
-    }else await expense(p,'18.01','',null,[0,2]);
+    }else await expense(p,'18.01','停车',null,[0,2]);
     const submit=payment?'#confirm-button':'.save-expense',field=payment?'#transfer-amount':'#expense-amount';
     const value=await p.inputValue(field);
     let sends=0;

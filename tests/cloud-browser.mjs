@@ -41,7 +41,7 @@ try {
   await early.waitForSelector('#form-error.visible');
   assert.equal(await early.inputValue('#expense-amount'),'36');
   await inspect(early);
-  await expense(late,'60','',null);await save(late);
+  await expense(late,'60','停车',null);await save(late);
   await early.context().setOffline(false);
   await save(early);
   await expense(early,'75','返程油费',3,[0,3,5]);await save(early);

@@ -89,7 +89,7 @@ await run(async()=>{
     assert.equal(await copy(b,await check(b,1,2,1,partial),30,'安'),later);
     await click(a,'[data-settle="1"]');assert.equal(await a.inputValue('#transfer-amount'),'30.00');const held=ms();
     await at(3);
-    await expense(b,'18.01','',null,[1,2,3]);await save(b);
+    await expense(b,'18.01','停车',null,[1,2,3]);await save(b);
     const thirtySix=await copy(b,await check(b,1,3,1,extra),36,'安');
     await at(4);await join(c,link,'晨');
     const joined=await copy(c,await check(c,2,3,1,extra),36,'安');

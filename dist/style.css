@@ -266,3 +266,37 @@ input#expense-title:focus {box-shadow:inset 0 -2px var(--blue);border-radius:0}
 .credit-share {cursor:default}
 .modal-foot:has(#record-refund) {flex-wrap:wrap}
 .modal-foot:has(#record-refund) .save-expense {flex:1 0 auto}
+
+/* Keep supporting details collapsed while picking a car or room. */
+input#expense-title {margin-bottom:2px;padding-inline:2px}
+input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
+.quick-titles,.photo-buttons,.entry-extras summary,.note-label {display:flex;align-items:center;gap:8px}
+.quick-titles,.photo-buttons {flex-wrap:wrap}
+.quick-titles button,.photo-buttons button {
+  color:#174ea9;background:var(--blue-soft);border-radius:11px;font-weight:600;
+  font-size:.9rem;text-align:center;min-height:42px;padding:6px 12px;
+}
+.quick-titles button {flex:1 0 auto;padding-inline:7px}
+.entry-extras {flex:none;margin:2px 0 4px;font-size:.9375rem}
+.entry-extras summary {cursor:pointer;min-height:44px;font-weight:550;list-style:none}
+.entry-extras summary::-webkit-details-marker {display:none}
+#extras-state {margin-left:auto;font-size:.875rem;font-weight:500;color:var(--muted)}
+.entry-extras summary::after {
+  content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;
+  transform:rotate(45deg);margin:-3px 6px 0 4px;color:var(--muted);
+}
+.entry-extras[open] summary::after {transform:rotate(225deg);margin-top:3px}
+.entry-extras[open] {margin-bottom:12px}
+.note-label {justify-content:space-between;margin:4px 0}
+#expense-note {resize:vertical;display:block;width:100%;font-size:1rem}
+.receipt-warning {background:#fff3df;color:#7b430d;font-size:.875rem;line-height:1.55;padding:10px 12px;border-radius:10px;margin:10px 0}
+#remove-photo,.photo-failed {color:var(--red)}
+#remove-photo {background:#fff0ee}
+#skip-photo,#reset-photo {background:transparent}
+#photo-preview {width:100%;margin-top:8px;text-align:center;background:var(--bg);border-radius:10px;overflow:hidden}
+#photo-preview img {width:100%;display:block;max-height:200px;object-fit:contain}
+#photo-preview[aria-expanded=true] img {max-height:none}
+#photo-preview span {display:block;padding:8px;color:var(--blue);font-size:.9rem}
+@media (pointer:fine) {#take-photo {display:none}}
+.modal-body:has(.entry-extras[open]),#expense-form:has(.entry-extras[open]) {display:block}
+#expense-form:has(.entry-extras[open]) .participants {overflow:visible}

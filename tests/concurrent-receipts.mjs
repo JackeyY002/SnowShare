@@ -15,13 +15,13 @@ await run(async()=>{
     await b.waitForSelector('#expenses-region');
     await a.reload();await a.waitForSelector('.journey');const id=await bookId(a);
     await latest(a,id);
-    await expense(a,'84.01','加油',0);await expense(b,'84.01',choice==='different'?'首晚房费':'',0);
+    await expense(a,'84.01','加油',0);await expense(b,'84.01',choice==='different'?'首晚房费':'加油',0);
     await save(a);const first=(await latest(a,id)).expenses[0];
     await click(b,'.save-expense');
     if(!before&&choice!=='different'){
       await b.waitForSelector('#compare-existing');await fit(b);
       const details=await b.innerText('#modal');
-      for(const word of ['加油','支出','84.01','安'])assert(details.includes(word));
+      for(const word of ['加油','这次输入','84.01','安'])assert(details.includes(word));
       assert.equal((await latest(a,id)).expenses.length,1);
       await shot(b,'compare-expense');
       if(choice==='edit'){

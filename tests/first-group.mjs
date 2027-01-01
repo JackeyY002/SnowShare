@@ -44,12 +44,12 @@ await run(async()=>{
     await click(p,'#create-trip');await modalClosed(p);await p.waitForSelector('#expenses-region');
     const people=mode==='solo'?['安']:[mode==='changed'?'安安':'安','博','晨','丁'];
     assert.deepEqual(posts,[people]);
-    await expense(p,'80','',null);await save(p);
+    await expense(p,'80','住宿',null);await save(p);
     await p.reload();await p.waitForSelector('.journey');const t=await latest(p,await bookId(p));
     assert.deepEqual(t.members.map(m=>m.name),people);
     assert.deepEqual(Object.values(t.expenses[0].shares),mode==='solo'?[8000]:[2000,2000,2000,2000]);
     await net(p,mode==='solo'?[0]:[6000,-2000,-2000,-2000]);await inspect(p);
-    console.log('PASS',mode,'one explicit create, first untitled $80 shared by',people.length);
+    console.log('PASS',mode,'one explicit create, first named $80 shared by',people.length);
     await p.context().close();
   }
 });

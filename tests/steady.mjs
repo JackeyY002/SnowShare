@@ -50,7 +50,7 @@ await run(async()=>{
   await register(friend,'Alex');await friend.getByRole('button',{name:'Alex',exact:true}).click();
   await visible(friend,'#expenses-region');await chat.close();
   await latest(lead,id);
-  await expense(friend,'12','',null);
+  await expense(friend,'12','停车',null);
   await measured(friend,lead,p=>rows(p,1));
   await click(lead,'[data-edit-expense]');await lead.fill('#expense-title','去程停车');
   await measured(lead,friend,p=>visible(p,'.expense-row:has-text("去程停车")'));

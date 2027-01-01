@@ -18,10 +18,10 @@ await run(async()=>{
   await b.waitForSelector('#expenses-region');await ready(b);
   await a.reload();await a.waitForSelector('.journey');const id=await bookId(a);await latest(a,id);
   const riders=[0,1,2,3,4,5];
-  await expense(a,'18','',0,riders);
+  await expense(a,'18','停车',0,riders);
   await b.setViewportSize({width:320,height:440});
   await b.evaluate(()=>document.documentElement.style.fontSize='200%');
-  await expense(b,'18','',0,riders);
+  await expense(b,'18','停车',0,riders);
   await b.locator('.participant').last().scrollIntoViewIfNeeded();
   assert(await b.locator('.modal-body').evaluate(el=>el.scrollTop>100));
   await fit(b);await shot(b,'before-compare');
@@ -46,7 +46,7 @@ await run(async()=>{
     if(r.request().method()!=='PUT')return r.fallback();
     writes++;assert((await r.fetch()).ok());return r.abort();
   });
-  await expense(a,'18','',0,riders);await click(a,'.save-expense');await a.waitForSelector('#form-error.visible');
+  await expense(a,'18','停车',0,riders);await click(a,'.save-expense');await a.waitForSelector('#form-error.visible');
   await save(a);await a.unroute('**/api/books/*');
   const third=await checked.getAttribute('data-edit-expense');
   assert(!first.some(row=>row.id===third));assert.equal(writes,1);

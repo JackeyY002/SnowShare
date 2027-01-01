@@ -12,6 +12,8 @@ const engine=process.env.SNOWSHARE_BROWSER || 'chrome';
 assert(['chrome','webkit'].includes(engine),'Choose chrome or webkit');
 if(engine==='webkit') process.env.PLAYWRIGHT_BROWSERS_PATH=process.cwd()+'/.cache/webkit';
 const { chromium,webkit }=require(require.resolve('playwright-core',{paths:['.cache/browser']}));
+import {memoryBucket} from './photo-bucket.mjs';
+export const bucket=memoryBucket();
 const db=openDatabase(':memory:');
 const shots='.cache/'+(process.env.EVIDENCE || 'cloud-browser');
 await mkdir(shots,{recursive:true});
@@ -35,7 +37,7 @@ const app=createServer(async(req,res)=>{
     }
     if(origin.pathname==='/signout-with-chatgpt'){res.writeHead(200,{'Content-Type':'text/html'}).end('Signed out');return;}
     const request=new Request(origin,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)&&{body:req,duplex:'half'})});
-    const r=await worker.fetch(request,{DB:db});
+    const r=await worker.fetch(request,{DB:db,BUCKET:bucket});
     res.writeHead(r.status,Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch {errors++;res.writeHead(500).end();}

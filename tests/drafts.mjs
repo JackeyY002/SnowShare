@@ -41,7 +41,7 @@ await run(async()=>{
   await click(p,'#toggle-all');assert(await p.isHidden('#split-preview'));
   await p.locator('.participant').last().click();
   assert.equal(await p.innerText('#split-preview'),'未参与 · 小满');
-  await p.fill('#expense-amount','12');await save(p);
+  await p.fill('#expense-amount','12');await p.fill('#expense-title','停车');await save(p);
   await click(p,'[data-page=settlements]');await payment(p,'1');
   await click(p,'[data-undo-transfer]');
   const note=await p.innerText('.removal-detail');

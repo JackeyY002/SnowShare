@@ -12,7 +12,7 @@ await run(async()=>{
   {
     const p=await device('personal-edit',390);
     await p.goto(url);await register(p,'安');await newBook(p,'从个人账单编辑','博');
-    await expense(p,'18','',null);await save(p);
+    await expense(p,'18','停车',null);await save(p);
     const original=await p.getAttribute('[data-edit-expense]','data-edit-expense');
     await net(p,[900,-900]);await click(p,'[data-bill]');await click(p,'#modal [data-edit-expense]');
     await p.fill('#expense-amount','24');let calls=0;
@@ -44,7 +44,7 @@ await run(async()=>{
     await b.waitForSelector('#expenses-region');
     await a.reload();await a.waitForSelector('.journey');
     const id=await bookId(a);await latest(a,id);
-    await expense(a,'18','',null,[0,1]);await save(a);
+    await expense(a,'18','停车',null,[0,1]);await save(a);
     const original=(await latest(b,id)).expenses[0];
     let puts=0,second;
     await a.route('**/api/books/*',async r=>{
@@ -52,10 +52,10 @@ await run(async()=>{
       puts++;second=r.request().postDataJSON().trip.expenses.at(-1);
       assert((await r.fetch()).ok());return r.abort();
     });
-    await expense(a,'18','',null,mode==='edit-original'?[0,2]:[0,1]);await click(a,'.save-expense');
+    await expense(a,'18','停车',null,mode==='edit-original'?[0,2]:[0,1]);await click(a,'.save-expense');
     await a.waitForSelector('#form-error.visible');
     assert.notEqual(original.id,second.id);
-    assert.equal(original.title,'支出');assert.equal(second.title,'支出');
+    assert.equal(original.title,'停车');assert.equal(second.title,'停车');
     const both=await latest(b,id);
     assert.deepEqual(both.expenses,[original,second]);
     assert.equal(both.expenses.reduce((s,e)=>s+e.amount,0),3600);

@@ -16,8 +16,8 @@ await run(async()=>{
   await click(a,'[data-trip="'+first+'"]');
   const b=await a.context().newPage();b.setDefaultTimeout(6500);
   await b.goto(url);await click(b,'[data-trip="'+second+'"]');
-  await expense(a,'18.01','',null);
-  await expense(b,'24.02','',null);await save(b);
+  await expense(a,'18.01','停车',null);
+  await expense(b,'24.02','停车',null);await save(b);
   await save(a);
   assert.deepEqual((await latest(a,first)).expenses.map(e=>e.amount),[1801]);
   assert.deepEqual((await latest(b,second)).expenses.map(e=>e.amount),[2402]);
@@ -29,7 +29,7 @@ await run(async()=>{
   await action(a,'copy-settlement');
   await a.waitForSelector('#settlement-text');
   assert.match(await a.inputValue('#settlement-text'),/9\.00/);
-  await expense(b,'10','',null);await save(b);
+  await expense(b,'10','停车',null);await save(b);
   await a.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await a.waitForSelector('#edit-warning:visible');
   assert(await a.isDisabled('#settlement-text'));

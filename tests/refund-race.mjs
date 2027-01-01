@@ -55,7 +55,7 @@ await run(async()=>{
     const p=await device('integer');
     if(old)await p.route('**/entry.js*',r=>r.fulfill({contentType:'text/javascript',body:legacy}));
     await p.goto(url);await p.waitForSelector('.journey');const id=await bookId(p);
-    await latest(p,id);await action(p,'add-expense');await p.fill('#expense-amount','0.03');
+    await latest(p,id);await action(p,'add-expense');await p.fill('#expense-amount','0.03');await p.fill('#expense-title','停车');
     await click(p,'#same-people');await click(p,'.save-expense');
     if(old){
       await p.waitForSelector('#form-error.visible');

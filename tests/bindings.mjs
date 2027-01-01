@@ -124,7 +124,7 @@ await run(async()=>{
   await friend.getByRole('button',{name:'Alex',exact:true}).click();await friend.waitForSelector('#expenses-region');
   const returned=await latest(friend,id);
   assert.deepEqual(sharedData(returned),sharedData(joined));assert.equal(returned.me,fixed.members[1].id);
-  await expense(friend,'12','',null);
+  await expense(friend,'12','停车',null);
   assert.equal(await friend.inputValue('#expense-payer'),fixed.members[1].id);
   friend.once('dialog',d=>d.accept());await close(friend);
   await inspect(friend);await inspect(lead);await inspect(peer);
