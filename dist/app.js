@@ -64,6 +64,18 @@ function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
+// This request can no longer be verified. Keep the amount and shares
+// available for inspection until the user chooses to close the dialog.
+function endRetry() {
+  intent.receiptExpired=true;
+  $('#edit-warning').hidden=true;
+  for (const el of document.querySelectorAll('#modal .modal-body :is(input, select, button)')) {
+    if (el.tagName==='INPUT' && el.type!=='checkbox') el.readOnly=true;
+    else el.disabled=true;
+  }
+  const footer=$('#modal .modal-foot');
+  if (footer) footer.innerHTML='<button type="button" class="button primary" data-action="close-modal">关闭后核对</button>';
+}
 function showFailure(err) {
   if (err.status===401) return;
   if (err.comparison) return compareRecord(err.comparison);
@@ -77,7 +89,8 @@ function showFailure(err) {
     uncertain=true;
     paintConnection();
     const button=document.querySelector('.save-expense, #confirm-button, .modal-foot [type=submit]');
-    if (button) button.textContent='核对并重试';
+    if (err.receiptExpired && $('#modal').open) endRetry();
+    else if (button) button.textContent='核对并重试';
   }
   if ($('#modal').open) formError(err);
   else if ($('#account-error')) {
@@ -500,7 +513,7 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
         .filter(Boolean).map(el=>'[data-edit-expense="'+CSS.escape(el.dataset.editExpense)+'"]');
     }
   }
-  modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
+  modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
   if (!modal.open) modal.showModal();
   else modal.querySelector('.modal-head button').focus({preventScroll:true});
@@ -519,6 +532,7 @@ function dismissModal() {
 function closeModal() { modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
 function canDiscard() {
   if (saving) return false;
+  if (intent.receiptExpired) return window.confirm('关闭会清空这次输入，不会重新提交。要关闭并核对最新账目吗？');
   if (intent.pending) return window.confirm('保存结果待核对。仍要关闭吗？请先查看最新记录再补记。');
   return !edited || window.confirm('关闭会丢失未保存的输入。确定放弃吗？');
 }
@@ -954,7 +968,7 @@ function offerRestore(row,index,revision,hint) {
         if (target && !target.hidden) target.focus();
       }
     } catch (err) {
-      if (!operation.pending || err.status===401 || err.status===404) {
+      if (!operation.pending || err.receiptExpired || err.status===401 || err.status===404) {
         panel.remove();
         throw err;
       }
@@ -1303,6 +1317,7 @@ document.addEventListener('change',event=>{
 document.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target;
+  if (intent.receiptExpired && form.closest('#modal')) return;
   work(async()=>{
     if(form.id==='account-form' || form.id==='rename-account') {
       const registering=form.id==='account-form';
@@ -1848,8 +1863,15 @@ function adoptDirectory({trips,ids,failed},home) {
     uncertain ||= latest.sync.revision!==current.sync.revision;
     const warning=$('#edit-warning');
     if (warning) {
-      warning.hidden=!uncertain;
-      if (latest.me!==current.me) warning.textContent='你在另一处切换了名字。请关闭窗口，核对身份后再记账。';
+      warning.hidden=!uncertain || !!intent.receiptExpired;
+      if (latest.me!==current.me) {
+        warning.hidden=false;
+        warning.textContent='你在另一处切换了名字。请关闭窗口，核对身份后再记账。';
+      } else if (!intent.receiptExpired && $('#expense-title') && !$('#modal [data-delete-expense]')) {
+        // Other receipts do not change the participants in an open entry.
+        warning.hidden=same(latest.members,current.members);
+        warning.textContent='名单已更新，这笔仍按你勾选的人分摊。';
+      }
     }
     if (uncertain) {
       const invite=$('#invite-link');
