@@ -31,7 +31,7 @@ const warning=async p=>await p.isVisible('#edit-warning')?p.innerText('#edit-war
 await run(async()=>{
   const {p,id,change,wake}=await load('roster');
   await expense(p,'18.01','停车',null,[0,2]);
-  const independent={...example.expenses[0],title:'支出',id:randomUUID(),payer:'p2',amount:500,shares:allocate(500,['p2'])};
+  const independent={...example.expenses[0],title:'加油',id:randomUUID(),payer:'p2',amount:500,shares:allocate(500,['p2'])};
   await change(t=>t.expenses.push(independent));await wake();
   const other=await warning(p);
   console.log('unrelated change, warning',other||'none');

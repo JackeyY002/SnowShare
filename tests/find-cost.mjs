@@ -65,7 +65,7 @@ await run(async()=>{
     if(n===100){
       const current=(await use('books/'+id)).trip;
       await use('books/'+id,'PUT',{revision:current.sync.revision,writeId:randomUUID(),
-        trip:{...sharedData(current),expenses:[...records,make('peer',1234,4)]}});
+        trip:{...sharedData(current),expenses:[...records,make('peer',1234,4,all,'加油')]}});
       await wake(p);await p.waitForFunction(()=>document.querySelectorAll('.expense-row').length===101);
       assert.equal(await p.inputValue(field),'博 18');assert.deepEqual(await visible(p),['two','one']);
       assert.equal(await p.evaluate(()=>document.activeElement.id),'expense-query');

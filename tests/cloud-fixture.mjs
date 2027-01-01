@@ -14,6 +14,7 @@ if(engine==='webkit') process.env.PLAYWRIGHT_BROWSERS_PATH=process.cwd()+'/.cach
 const { chromium,webkit }=require(require.resolve('playwright-core',{paths:['.cache/browser']}));
 import {memoryBucket} from './photo-bucket.mjs';
 export const bucket=memoryBucket();
+export const transport={};
 const db=openDatabase(':memory:');
 const shots='.cache/'+(process.env.EVIDENCE || 'cloud-browser');
 await mkdir(shots,{recursive:true});
@@ -37,7 +38,10 @@ const app=createServer(async(req,res)=>{
     }
     if(origin.pathname==='/signout-with-chatgpt'){res.writeHead(200,{'Content-Type':'text/html'}).end('Signed out');return;}
     const request=new Request(origin,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)&&{body:req,duplex:'half'})});
-    const r=await worker.fetch(request,{DB:db,BUCKET:bucket});
+    const pending=worker.fetch(request,{DB:db,BUCKET:bucket});
+    if (transport.intercept) await transport.intercept(req,res,pending);
+    const r=await pending;
+    if (res.destroyed || res.writableEnded) return;
     res.writeHead(r.status,Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch {errors++;res.writeHead(500).end();}
@@ -52,7 +56,10 @@ const inspect=async p=>assert.deepEqual(await p.evaluate(async()=>[localStorage.
 const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && (!document.querySelector('dialog[open]') || document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1)));
 async function device(name,width=390,{client=browser,timezoneId}={}) {
   const context=await client.newContext({timezoneId,viewport:{width,height:width<=430?844:920},locale:'zh-CN',isMobile:width<600,hasTouch:width<600,extraHTTPHeaders:name?{'x-fixture':name}:{}});
-  await context.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
+  await context.route('**/*',r=>{
+    const address=r.request().url();
+    return address.startsWith(url)||address.startsWith('blob:'+url)?r.continue():r.abort();
+  });
   if (!interactive) await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{async writeText(t){this.copy=t;}}}));
   const page=await context.newPage();
   page.on('pageerror',err=>{errors++;console.error('PAGE ERROR',err.name,err.stack?.match(/(app|entry|sync)\.js:\d+:\d+/)?.[0]);});

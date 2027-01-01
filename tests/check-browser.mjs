@@ -17,7 +17,8 @@ const suite=['drafts','mobile','first-group','keyboard-roster','name-feedback','
   'invite-switch','concurrent-receipts','proxy-receipts','focus-receipt','rosters',
   'refund','refund-race','prior-refund','refund-correction','refund-edit','legacy-refund','large-backup','capacity',
   'export-session','import-resume','find-cost','find-exact','find-copy',
-  'find-focus','find-self','find-day','open-entry','late-transfer','whole-payment','partial-receipt','paid-delete','undo-expense','undo-race'];
+  'find-focus','find-self','find-day','open-entry','late-transfer','whole-payment','partial-receipt','paid-delete','undo-expense','undo-race',
+  'receipt-photo','photo-recovery'];
 const engines=target==='both' ? ['chrome','webkit'] : [target];
 const failures=[];
 const folder=(BUILD_VERSION.sourceCommit || 'local')+'/browser-'+Date.now();

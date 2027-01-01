@@ -80,7 +80,7 @@ await run(async()=>{
         assert(!await p.isVisible(undo));assert.equal(writes,1);console.log('PASS expired',mode);
       } else if(['other-add','changed'].includes(mode)){
         const deleted=await read(),updated=sharedData(deleted);
-        if(mode==='other-add')updated.expenses.push({...second,id:'entered-by-friend'});else updated.name='另一端更新';
+        if(mode==='other-add')updated.expenses.push({...second,title:'停车',id:'entered-by-friend'});else updated.name='另一端更新';
         await api(path,'PUT',{trip:updated,revision:deleted.sync.revision,writeId:randomUUID()});
         await click(p,undo);await p.waitForSelector(undo,{state:'hidden'});
         assert.deepEqual(sharedData(await read()),updated);assert(writes<=2);
