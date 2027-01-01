@@ -1,7 +1,9 @@
 // Two different registered accounts, including a stale request from before
 // the remove/restore cycle and a draft started while a charge was absent.
+import {randomUUID} from 'node:crypto';
+import {sharedData} from '../dist/shared.js';
 import {execFileSync} from 'node:child_process';
-import {run,assert,url,click,action,device,register,modalClosed,expense,ready,bookId,latest,
+import {run,assert,url,click,action,device,register,modalClosed,expense,save,ready,bookId,latest,
   net,inspect,fit,shot,close} from './cloud-fixture.mjs';
 import {allocate,demoState,total} from '../dist/ledger.js';
 import {seedBooks} from './seed-books.mjs';
@@ -18,7 +20,13 @@ const remove=async p=>{
 const undo='#restore-expense';
 await run(async()=>{
   const extra=['cent','cent-two','old-stale','classic-stale'];
-  for(const mode of older?extra:['after','stale','two','withdraw','switch','old-sync','large',...extra]){
+  const intervening=['extra-classic-stale','extra-old-stale','extra-current-stale',
+    'gap-classic-stale','gap-old-stale','gap-current-stale',
+    'claim-classic-stale','aged-classic-stale'];
+  const previous=BUILD_VERSION.version==='2.7.2';
+  for(const mode of previous?intervening:older?extra:['after','stale','two','withdraw','switch','old-sync','large',...extra,...intervening]){
+    const claim=mode.startsWith('claim-'),aged=mode.startsWith('aged-');
+    const plus=claim||aged||mode.startsWith('extra-'),between=mode.startsWith('gap-');
     const stale=mode.endsWith('stale'),odd=mode.startsWith('cent');
     const expenses=odd?[purchases[0],{...purchases[1],amount:1801,shares:{p3:901,p1:900}}]:purchases;
     const user='ann-'+mode;
@@ -28,12 +36,12 @@ await run(async()=>{
     const read=async()=>(await api('books/'+id)).trip;
     await click(a,'.journey');await action(a,'share');await click(a,'#start-share');
     const link=await a.inputValue('#invite-link');await close(a);
-    if(mode==='classic-stale'){
+    if(mode.endsWith('classic-stale')){
       for(const name of ['app','entry','ledger','sync','shared','storage','migration']){
         const body=execFileSync('git',['show','05a2bbfcf85e80cf84ecf19a6f19e86cd8b3cc33:dist/'+name+'.js']);
         await b.route('**/'+name+'.js',r=>r.fulfill({contentType:'text/javascript',body}));
       }
-    }else if(mode==='old-sync'||mode==='old-stale'){
+    }else if(mode==='old-sync'||mode.endsWith('old-stale')){
       const body=execFileSync('git',['show','db987bea882ef2f749d633738d9b9360eea90a30:dist/sync.js']);
       await b.route('**/sync.js',r=>r.fulfill({contentType:'text/javascript',body}));
     }
@@ -74,31 +82,63 @@ await run(async()=>{
       }
       assert.deepEqual((await read()).expenses,[expenses[0]]);
     }else{
-      let release,submitted,blocked;
+      let release,submitted,blocked,deliver,returned;
       if(stale){
         const hold=new Promise(done=>release=done),started=new Promise(done=>submitted=done);
+        let first=true,received;
+        const send=new Promise(done=>deliver=done);
+        returned=new Promise(done=>received=done);
         await b.route('**/api/books/*',async r=>{
           if(r.request().method()!=='PUT')return r.fallback();
-          submitted();await hold;return r.fallback();
+          if(!first)return r.fallback();
+          first=false;
+          submitted();
+          if(between){
+            await send;const reply=await r.fetch();received();
+            console.log('reply before undo, delivered after',mode,reply.status());
+            await hold;return r.fulfill({response:reply});
+          }
+          await hold;return r.fallback();
         });
         await click(b,'[data-edit-expense=second]');await click(b,'[data-delete-expense]');
         blocked=click(b,'#confirm-button');await started;
       }
+      if(claim){
+        const c=await device('chen-'+mode);
+        const atOpen=await read();
+        await c.goto(link);await register(c,'晨');await c.getByRole('button',{name:'晨',exact:true}).click();
+        await c.waitForSelector('#expenses-region');await latest(a,id);
+        const joined=await read();assert.equal(joined.sync.revision,atOpen.sync.revision+1);
+        assert.deepEqual(joined.expenses,atOpen.expenses);await c.context().close();
+      }
       await remove(a);await a.waitForSelector(undo);
       const gap=await read();assert.deepEqual(gap.expenses,[expenses[0]]);
+      if(between){deliver();await returned;}
       if(!stale){
         await latest(b,id);await expense(b,odd?'18.01':'18','',0,[0,2]);
       }
       await click(a,undo);await a.waitForSelector(undo,{state:'hidden'});
       const restored=await read();assert.deepEqual(restored.expenses,expenses);
       if(stale){
+        if(plus){
+          await expense(a,'5','',3,[3]);await save(a);
+        }
+        if(aged){
+          const current=await read();
+          for(let i=0;i<129;i++)await api('books/'+id,'PUT',{trip:{...sharedData(current),name:'同行 '+i},
+            revision:current.sync.revision+i,writeId:randomUUID()});
+          assert.equal((await read()).sync.revision,current.sync.revision+129);
+        }
+        const expected=await read();assert.equal(total(expected),plus?4100:3600);
         release();await blocked;await ready(b);
         const t=await read();
         console.log('delayed delete after undo',mode,total(t),t.expenses.map(r=>r.id));
-        if(before || older)assert.equal(total(t),1800);
+        if(previous && !mode.includes('current'))assert.equal(total(t),plus?2300:1800);
+        else if(before || older)assert.equal(total(t),1800);
         else {
           await b.waitForSelector('#form-error.visible');assert.match(await b.innerText('#form-error'),/核对/);
-          assert.deepEqual(t.expenses,expenses);assert.equal(t.sync.revision,restored.sync.revision);
+          assert(!await b.isVisible(undo));
+          assert.deepEqual(t.expenses,expected.expenses);assert.equal(t.sync.revision,expected.sync.revision);
         }
       }else{
         await click(b,'.save-expense');

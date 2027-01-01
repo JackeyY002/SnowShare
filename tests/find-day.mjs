@@ -14,7 +14,7 @@ const secondDay=/2027(?:年|[.-])0?1(?:月|[.-])0?1/;
 await run(async()=>{
   await seedBooks('reader',1,{...seed,members,expenses:rows});const p=await device('reader',390);
   await p.goto(url);await p.waitForSelector('.journey');const id=await bookId(p);await click(p,'.journey');
-  await click(p,'#find-expenses');await p.fill('#expense-query','博 18');await p.keyboard.press('Enter');
+  await click(p,'#find-expenses');await p.fill('#expense-query','博 18');
   const found=p.locator('.expense-row:visible');assert.equal(await found.count(),2);
   const names=await Promise.all([0,1].map(i=>found.nth(i).ariaSnapshot()));
   console.log('role snapshots',names.map(name=>name.split('\n')[0]));
@@ -32,7 +32,25 @@ await run(async()=>{
     assert.notEqual(names[0],names[1]);assert.equal(await byDate.count(),1);
     assert.equal(await byDate.getAttribute('data-edit-expense'),'second');
   }
-  await (before?found.first():byDate).focus();
+  if(before)await found.first().focus();
+  else {
+    const tab=process.env.SNOWSHARE_BROWSER==='webkit'?'Alt+Tab':'Tab';
+    await p.keyboard.press(tab);
+    const firstFocus=await p.evaluate(()=>document.activeElement.dataset.bill);
+    console.log('First Tab from search reaches personal bill',firstFocus);
+    assert.equal(firstFocus,'p1');
+    await p.keyboard.press(tab);
+    const focused=await p.evaluate(()=>document.activeElement.dataset.editExpense);
+    console.log('Tab from filtered search reaches',focused);
+    assert.equal(focused,'second');
+    assert(await byDate.evaluate(button=>button===document.activeElement));
+    await p.keyboard.press('Shift+'+tab);await p.keyboard.press('Shift+'+tab);
+    assert.equal(await p.evaluate(()=>document.activeElement.id),'expense-query');
+    await p.keyboard.press('Enter');
+    const enter=await p.evaluate(()=>document.activeElement.dataset.editExpense);
+    console.log('Search Enter goes to first result',enter);
+    assert.equal(enter,'second');assert(!await p.isVisible('#modal'));
+  }
   await p.keyboard.press('Enter');await p.waitForSelector('#expense-amount');
   const heading=await p.innerText('#modal .modal-head');console.log('editor shows date',secondDay.test(heading));
   if(before){assert(!secondDay.test(heading));return;}

@@ -340,3 +340,41 @@ test('an old client cannot retry a delayed deletion across delete and undo, exis
   const latest=await readTrip(base.id);assert.deepEqual(sharedData(latest),before);
   assert.equal(latest.sync.revision,opened.sync.revision+2);
 });
+
+test('old deletes across restore survive intervening edits, ordinary additions still rebase',async t=>{
+  const {base,write,expense,payment}=await setup(t);
+  const path='books/'+base.id;
+  await write(s=>s.expenses.push(expense));
+  const opened=await readTrip(base.id),before=sharedData(opened);
+  const requestFromOld=trip=>request(path,'PUT',{trip,revision:opened.sync.revision,writeId:uid()});
+  await write(s=>s.expenses=[]);
+  await write(s=>s.expenses.push(expense));
+  const extra={...expense,id:uid()};
+  await write(s=>s.expenses.push(extra));
+  await write(s=>{s.transfers.push(payment);s.name='另一晚';});
+  await assert.rejects(requestFromOld({...before,expenses:[]}),e=>e.status===422 && /核对/.test(e.message));
+  await assert.rejects(requestFromOld({...before,name:'旧页改名'}),{status:409});
+  await assert.rejects(requestFromOld({...before,expenses:[expense,{...expense,id:uid()}]}),{status:409});
+  const latest=await readTrip(base.id);
+  assert.deepEqual(latest.expenses,[expense,extra]);assert.deepEqual(latest.transfers,[payment]);
+  assert.equal(latest.sync.revision,opened.sync.revision+4);
+  assert(!('expenseCounts' in latest));assert(!('expenseCounts' in latest.sync));
+});
+
+test('a row born after an old editor opened is not a deletion and count history has a bound',async t=>{
+  const {base,write,expense}=await setup(t);
+  const path='books/'+base.id,prior=sharedData(base);
+  const attempt=trip=>request(path,'PUT',{trip,revision:base.sync.revision,writeId:uid()});
+  for(let i=0;i<129;i++){
+    await write(t=>{t.expenses=i%2?[]:[expense];});
+    if(i===2 || i===126)await assert.rejects(attempt(prior),{status:409});
+  }
+  // No count is reliable beyond the receipt window. An old page must stop.
+  await assert.rejects(attempt(prior),{status:412});
+  const addition={...expense,id:uid()};
+  await assert.rejects(attempt({...prior,expenses:[addition]}),{status:412});
+  assert.deepEqual((await readTrip(base.id)).expenses,[expense]);
+  const newRow={...addition,title:'另外一张',amount:102,shares:allocate(102,['p1','p2'])};
+  const merged=await saveTrip(base,{...base,expenses:[newRow]});
+  assert.deepEqual(merged.expenses,[expense,newRow]);
+});

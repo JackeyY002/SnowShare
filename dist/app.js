@@ -419,7 +419,12 @@ function setupFind(t,prior) {
   input.onkeydown=event=>{
     if (event.isComposing) return;
     if (event.key==='Escape') {event.preventDefault();button.click();}
-    if (event.key==='Enter') {event.preventDefault();input.blur();}
+    if (event.key==='Enter') {
+      event.preventDefault();
+      const match=input.value.trim() && rows.find(row=>!row.hidden);
+      if (match) match.focus();
+      else input.blur();
+    }
   };
   if (prior) {
     input.value=prior.text;
