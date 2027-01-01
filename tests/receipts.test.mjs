@@ -139,3 +139,22 @@ for (const keep of [false,true]) test('两端同时记 40，核对后保留'+(ke
   assert.deepEqual(latest.expenses,[expense]);
   assert.deepEqual(latest.transfers,keep?[other,payment]:[other]);
 });
+
+test('a recycled display name cannot silently move a charge to a different person',async t=>{
+  const {base,write,expense}=await setup(t);
+  const payer=base.members.find(m=>m.id===expense.payer);
+  await write(trip=>{
+    trip.members.find(m=>m.id===payer.id).name='改过的昵称';
+    trip.members.push({id:uid(),name:payer.name});
+  });
+  await assert.rejects(saveTrip(base,{...base,expenses:[expense]}),/核对名单/);
+  assert.equal((await readTrip(base.id)).expenses.length,0);
+});
+
+test('an unrelated roster edit still merges with an independent charge',async t=>{
+  const {base,write,expense}=await setup(t);
+  await write(trip=>trip.members.push({id:uid(),name:'补名'}));
+  const trip=await saveTrip(base,{...base,expenses:[expense]});
+  assert.equal(trip.members.at(-1).name,'补名');
+  assert.equal(trip.expenses[0].id,expense.id);
+});
