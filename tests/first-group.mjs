@@ -33,13 +33,13 @@ await run(async()=>{
       await p.keyboard.press('Enter');assert.equal(await focus(),'trip-members');assert.equal(posts.length,0);
       await p.fill('#trip-members','博，晨');await p.keyboard.press('Enter');
       assert.equal(await p.locator('.token').count(),2);assert.equal(await focus(),'trip-members');
-      await p.fill('#trip-members','丁');await shot(p,'friends-first');
+      await p.fill('#trip-members','丁');await shot(p,'friends-first-'+mode);
       assert.equal(posts.length,0);
     }
     if(mode==='group'){
       await p.setViewportSize({width:320,height:380});await fit(p);
       const inView=await p.locator('#create-trip').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1);
-      assert(inView);
+      assert(inView);await shot(p,'short-create');
     }
     await click(p,'#create-trip');await modalClosed(p);await p.waitForSelector('#expenses-region');
     const people=mode==='solo'?['安']:[mode==='changed'?'安安':'安','博','晨','丁'];

@@ -351,3 +351,57 @@ test('共享未关闭时不允许删除，旅程与邀请都保留',async t=>{
   await a(path,'DELETE',{revision:3});
   await b(join,'GET',undefined,404,key);
 });
+
+test('current old refund removal cannot turn a settled bill into a one-cent reverse payment',async t=>{
+  const {actor}=fixture(t),api=await actor('Anna'),path='books/'+randomUUID();
+  const trip=sharedData(demoState().trips[0]);
+  const room={...trip.expenses[0],amount:10001,shares:{p1:5001,p2:5000}};
+  const one={...room,id:'one',refundOf:room.id,mode:'custom',kind:'refund',amount:1201,shares:{p1:601,p2:600}};
+  const two={...one,id:'two',amount:1001,shares:{p1:500,p2:501}};
+  const corrected={...two,shares:{p1:501,p2:500}};
+  trip.expenses=[room,one,two];
+  trip.transfers=[{id:'paid',from:'p2',to:'p1',date:room.date,amount:4500}];
+  await api(path,'POST',{trip,me:'p1'},201);
+  const send=(revision,expenses)=>({revision,writeId:randomUUID(),trip:{...trip,expenses}});
+  const harmful=send(1,[room,two]);
+  const rejected=await api(path,'PUT',harmful,422);
+  assert.match(rejected.error,/刷新/);
+  const receipt=id=>api(path,'GET',undefined,200,{'x-snowshare-write':id});
+  const unchanged=await receipt(harmful.writeId);
+  assert.equal(unchanged.applied,false);assert.equal(unchanged.trip.sync.revision,1);
+  assert.deepEqual(sharedData(unchanged.trip),trip);
+  const amount=send(1,[room,{...one,amount:200,shares:{p1:100,p2:100}},two]);
+  await api(path,'PUT',amount,422);
+  const exact=send(1,[room,corrected]);await api(path,'PUT',exact);
+  const settled=await receipt(exact.writeId);
+  assert(settled.applied);assert.equal(balances(settled.trip).p2.net,0);
+  await api(path,'PUT',send(2,trip.expenses));
+  assert((await api(path,'PUT',exact)).alreadySaved);
+  const restored=(await api(path)).trip;
+  assert.equal(restored.sync.revision,3);assert.deepEqual(sharedData(restored),trip);
+  await api(path,'PUT',send(3,[room,one]));  // Safe deletion leaves $88.00.
+});
+
+test('explicit legacy shares, prior uneven histories and a literal undo remain usable',async t=>{
+  const {actor}=fixture(t),api=await actor('Ana');
+  const trip=sharedData(demoState().trips[0]);
+  const room={...trip.expenses[0],amount:10001,shares:{p1:5001,p2:5000}};
+  const r={...room,id:'part',refundOf:room.id,kind:'refund',mode:'custom',amount:1001,shares:{p1:500,p2:501}};
+  const s={...r,id:'second',amount:1000,shares:{p1:500,p2:500}};
+  const u={...r,id:'third',amount:400,shares:{p1:200,p2:200}};
+  const fixed={...r,id:'fixed',values:{p1:'6.01',p2:'6'},amount:1201,shares:{p1:601,p2:600}};
+  for(const [old,edited] of [
+    [[room,r,s,u],[room,s,u]],
+    [[room,r,s,u],[room,r,s]],
+    [[room,fixed,r],[room,r]],
+    [[room,{...fixed,values:{}},r],[room,{...r,values:{p1:'5',p2:'5.01'}}]],
+    [[room,{...fixed,refundOf:undefined},r],[room,r]]
+  ]){
+    const path='books/'+randomUUID();
+    const start={...trip,expenses:old,transfers:[]};
+    await api(path,'POST',{trip:start,me:'p1'},201);
+    await api(path,'PUT',{revision:1,trip:{...start,expenses:edited},writeId:randomUUID()});
+    await api(path,'PUT',{revision:2,trip:start,writeId:randomUUID()});
+    assert.deepEqual((await api(path)).trip.expenses,JSON.parse(JSON.stringify(old)));
+  }
+});

@@ -65,6 +65,37 @@ function staleWrite(prior,revision,input) {
   return stale();
 }
 
+// A current revision can still be submitted by an older tab that deletes
+// just one refund without adjusting its sibling's odd cent. Check the net
+// cost, not the order of the credits. Adding back an old row is allowed.
+function breaksRefundSplit(old,trip) {
+  if (!old.expenses.some(e=>e.refundOf)) return false;
+  const current=new Map(trip.expenses.map(e=>[e.id,e])),changed=new Set();
+  for (const row of old.expenses) {
+    if (!row.refundOf) continue;
+    const fresh=current.get(row.id);
+    if (!fresh || row.amount!==fresh.amount || !same(row.shares,fresh.shares)) changed.add(row.refundOf);
+  }
+  if (!changed.size) return false;
+  function remaining(rows) {
+    const due=new Map();
+    for (const e of rows) if (changed.has(e.id) && e.mode==='equal') due.set(e.id,{...e.shares});
+    for (const e of rows) {
+      const shares=due.get(e.refundOf);
+      if (!shares) continue;
+      if (e.values && Object.keys(e.values).length) { due.delete(e.refundOf);continue; }
+      for (const id of Object.keys(shares)) shares[id]-=e.shares[id];
+    }
+    return due;
+  }
+  const before=remaining(old.expenses),after=remaining(trip.expenses);
+  const gap=s=>Math.max(...Object.values(s))-Math.min(...Object.values(s));
+  for (const [id,shares] of after) {
+    if (before.has(id) && gap(before.get(id))<=1 && gap(shares)>1) return true;
+  }
+  return false;
+}
+
 function verified(trip, id, me, old) {
   try {
     const clean = sharedData(trip);
@@ -231,6 +262,7 @@ export async function handleApi(request, db) {
     const trip = verified(input.trip,id,row.me,prior);
     if (!trip || trip.currency !== prior.currency || !uuidPattern.test(input.writeId)) return invalidTrip();
     if (claimed.some(k=>!trip.members.some(m=>m.id===k))) return error(422,'已有账号认领的成员不能移除。');
+    if (breaksRefundSplit(prior,trip)) return error(422,'这会让退款后的分摊相差超过一分。请刷新旅程，核对原单后再操作。');
     const receipts = Object.fromEntries(Object.entries(prior.receipts || {}).filter(([r])=>Number(r)>rev+1-receiptWindow));
     const expenseCounts=Object.fromEntries(Object.entries(prior.expenseCounts || {}).filter(([r])=>r in receipts));
     receipts[rev+1]=input.writeId;
