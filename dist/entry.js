@@ -169,6 +169,8 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   if (more) {
     const button=$('#more-people'), list=$('#recent-rosters');
     const show=open=>{
+      // A bottom sheet should not move the control away from the user's thumb.
+      if (open) list.style.setProperty('--list-height',list.parentElement.clientHeight+'px');
       list.hidden=!open;
       button.setAttribute('aria-expanded',String(open));
       button.setAttribute('aria-label',open?'收起最近名单':'查看最近名单');
