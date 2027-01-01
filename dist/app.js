@@ -1082,7 +1082,11 @@ function confirmSettlement(index) {
     const amount=toCents($('#transfer-amount').value, 1_000_000_000_000);
     const from=p?.from || $('#paid-by').value, to=p?.to || $('#paid-to').value;
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
-    if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
+    if (!amount) throw new Error('请填写大于零的实付金额。');
+    if (p && amount>p.amount) {
+      if (intent.pending) throw new Error('上次转账仍待核对，请恢复原金额后重试，别重复补记。');
+      throw new Error('这里可记不超过待付款 '+money(p.amount)+' 的金额。若一次付了 '+money(amount)+'，请在「补记转账」按实际付款人记一整笔，不要拆开。');
+    }
     // Invalid local input has not started a payment. Pin the date only for
     // a valid attempt, then keep it across any late or missing response.
     const date=recordedDay();
@@ -1103,7 +1107,7 @@ function confirmSettlement(index) {
       notify('转账已记录，余额已更新');
     }
   },`<div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
-    <small>只记录已完成的转账，不会扣款。</small>`);
+    <small>${p?'':'一张回单记一笔。'}只记录已完成的转账，不会扣款。</small>`);
 }
 
 // A delayed read started before a return to the foreground or a reconnect
