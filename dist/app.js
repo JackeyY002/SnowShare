@@ -551,7 +551,7 @@ window.addEventListener('beforeunload',event=>{
   event.preventDefault();
   event.returnValue=true;
 });
-function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
+function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.toggleAttribute('data-roster',!!error.roster); el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
 function hasOtherCredits(t,row) {
   return row?.refundOf && t.expenses.some(e=>e.refundOf===row.refundOf && e.id!==row.id);
@@ -707,7 +707,10 @@ function setupNames() {
     size.observe(pane);
     size.observe(input.form);
   }
-  const names=[];
+  const names=[], warning=$('#form-error');
+  const pending={id:uid(),ids:[],day:today()};
+  const rosterWarning=()=>warning.hasAttribute('data-roster');
+  const checking=()=>pending.submitted && !rosterWarning();
   function draw() {
     tokens.innerHTML=names.map((name,i)=>`<button type="button" class="token" data-at="${i}" aria-label="移除${esc(name)}">${esc(name)}${icon('close')}</button>`).join('');
     input.placeholder=names.length?'继续添加':'输入或粘贴朋友的名字';
@@ -715,8 +718,8 @@ function setupNames() {
   }
   function validNames(more) {
     const issue=namesError([$('#my-name').value.trim(),...names,...more].filter(Boolean));
-    if (issue) {formError(issue);return false;}
-    $('#form-error').classList.remove('visible');
+    if (issue) {if (!checking()) formError(issue);return false;}
+    if (rosterWarning()) warning.classList.remove('visible');
     return true;
   }
   function addNames() {
@@ -735,7 +738,7 @@ function setupNames() {
     edited=true;
     draw();
     input.focus();
-    if ($('#form-error.visible') && input.value) validNames(splitNamesInput(input.value));
+    if (rosterWarning() && warning.classList.contains('visible')) validNames(splitNamesInput(input.value));
   };
   add.onclick=addNames;
   input.onkeydown=event=>{
@@ -746,14 +749,16 @@ function setupNames() {
     }
   };
   // Clear the previous warning before a delimiter validates this name.
-  $('#trip-form').addEventListener('input',()=>$('#form-error').classList.remove('visible'),true);
+  $('#trip-form').addEventListener('input',()=>{
+    if (!checking()) warning.classList.remove('visible');
+  },true);
   const nickname=$('#my-name');
   $('#trip-name').onkeydown=nickname.onkeydown=event=>{
     if (event.key!=='Enter' || event.isComposing || event.keyCode===229) return;
     event.preventDefault();
     if (event.currentTarget!==nickname) { nickname.focus();nickname.select(); }
     else if (nickname.value.trim()) input.focus();
-    else formError('请填写你的昵称。');
+    else if (!checking()) formError('请填写你的昵称。');
   };
   input.oninput=event=>{
     add.disabled=!input.value.trim();
@@ -766,7 +771,6 @@ function setupNames() {
     input.setRangeText(text.replace(/[\n\r\t]+/g,'，'),input.selectionStart,input.selectionEnd,'end');
     addNames();
   };
-  const pending={id:uid(),ids:[],day:today()};
   $('#trip-form').onsubmit=event=>{
     event.preventDefault();
     event.stopPropagation();
@@ -776,12 +780,13 @@ function setupNames() {
 }
 
 function namesError(names) {
-  if (names.length>50) return '一趟旅程最多 50 人。';
+  const issue=message=>Object.assign(new Error(message),{roster:true});
+  if (names.length>50) return issue('一趟旅程最多 50 人。');
   const seen=new Set();
   for (const name of names) {
-    if (name.length>24) return '每个名字最多 24 个字符。';
+    if (name.length>24) return issue('每个名字最多 24 个字符。');
     const key=nicknameKey(name);
-    if (seen.has(key)) return `有两位「${name}」，换个昵称区分一下。`;
+    if (seen.has(key)) return issue(`有两位「${name}」，换个昵称区分一下。`);
     seen.add(key);
   }
 }
@@ -805,7 +810,7 @@ async function createBook(others,pending) {
     if (!name) throw new Error('请填写旅程名称。');
     if (!me) throw new Error('请填写你的昵称。');
     const issue=namesError(names);
-    if (issue) throw new Error(issue);
+    if (issue) throw issue;
     if (knownIds.size>=100) throw new Error('最多保存 100 趟旅程，请先整理。');
     const members=names.map((name,i)=>({id:ids[i]??=uid(),name}));
     try {
