@@ -9,14 +9,26 @@ import worker from '../dist/server/index.js';
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve('playwright-core', { paths: ['.cache/browser', '.'] }));
 const db = openDatabase(':memory:');
-let loseReply, browser, url;
+let loseReply, holdWrite, browser, url;
 const server = createServer(async (req, res) => {
   try {
     const request = new Request(new URL(req.url, url), {
       method: req.method, headers: req.headers,
       ...(['GET', 'HEAD'].includes(req.method) ? {} : { body: req, duplex: 'half' }),
     });
-    let response = await worker.fetch(request, { DB: db });
+    let response;
+    if (holdWrite && req.url.startsWith('/api/trips/') &&
+        (req.method === 'PUT' || request.headers.has('X-Snowshare-Write'))) {
+      // Detach the first PUT from its socket. Keep retries offline until the device reloads.
+      if (req.method === 'PUT' && !holdWrite.request) {
+        holdWrite.request = new Request(request.url, {
+          method: 'PUT', headers: request.headers, body: await request.arrayBuffer(),
+        });
+      }
+      response = Response.json({ error: '模拟提交前连接中断' }, { status: 503 });
+    } else {
+      response = await worker.fetch(request, { DB: db });
+    }
     // Hide one successful response only AFTER the real write has committed.
     if (response.ok && loseReply === req.method && req.url.startsWith('/api/trips/')) {
       loseReply = null;
@@ -45,13 +57,16 @@ async function synced(p, count, revision, members = 2) {
       ['expenses', 'members'].every(k => JSON.stringify(t[k]) === JSON.stringify(t.sync.base[k]));
   }, [count, revision, members], { timeout: 20_000 });
 }
-async function join(p, link, name) {
+async function chooseInvite(p, link, name) {
   assert.ok(link.startsWith(url + '#join='));
   await p.goto(link);
   const people = p.locator('#join-people');
   await people.waitFor();
   await people.getByRole('button', { name, exact: true }).click();
   await p.locator('#modal').waitFor({ state: 'hidden' });
+}
+async function join(p, link, name) {
+  await chooseInvite(p, link, name);
   const t = await active(p);
   assert.equal(t.members.find(m => m.id === t.me)?.name, name);
 }
@@ -66,10 +81,11 @@ async function rejectedLink(p, link) {
   assert.ok(p.url() === url);
   await close(p);
 }
-async function add(p, title, amount) {
+async function add(p, title, amount, payer) {
   await action(p, 'add-expense');
   await p.fill('#expense-amount', amount);
   await p.fill('#expense-title', title);
+  if (payer) await p.selectOption('#expense-payer', payer);
   await p.click('[type="submit"][form="expense-form"]');
   await p.locator('#modal').waitFor({ state: 'hidden' });
 }
@@ -96,6 +112,69 @@ async function lostWrite(host, guest) {
   await synced(guest, 0, 3);
   await synced(host, 0, 3);
   for (const page of [guest, host]) assert.equal(await page.locator('[data-edit-expense]').count(), 0);
+}
+
+async function delayedWrite(host, guest) {
+  await guest.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const { base, revision } = (await active(guest)).sync;
+  holdWrite = {};
+  const [interrupted] = await Promise.all([
+    guest.waitForResponse(r => r.request().method() === 'PUT' && r.url().startsWith(url + 'api/trips/')),
+    add(guest, '雪场停车', '7.25'),
+  ]);
+  assert.equal(interrupted.status(), 503);
+  await guest.locator('#sync-warning:visible').waitFor();
+  const original = holdWrite.request;
+  const attempt = await original.clone().json();
+  assert.equal(attempt.revision, revision);
+  assert.ok(attempt.writeId);
+  assert.equal(attempt.trip.expenses.length, 1);
+  assert.equal(attempt.trip.expenses[0].amount, 725);
+
+  await guest.context().setOffline(true);
+  await guest.waitForFunction(() => !navigator.onLine);
+  await guest.click('[data-edit-expense]');
+  await guest.click('[data-delete-expense]');
+  await guest.click('#confirm-button');
+  await guest.reload();
+  await guest.locator('#expenses-region').waitFor();
+  const offline = await active(guest);
+  assert.deepEqual(offline.expenses, []);
+  assert.equal(offline.sync.sending?.id, attempt.writeId);
+
+  // GET still sees the original revision. A conditional write must retire it before the late PUT.
+  holdWrite = null;
+  const [probe, guard] = await Promise.all([
+    guest.waitForResponse(r => r.request().method() === 'GET' && r.url() === original.url + '?since=' + revision),
+    guest.waitForResponse(r => r.request().method() === 'PUT' && r.url() === original.url),
+    guest.context().setOffline(false),
+  ]);
+  assert.equal(probe.status(), 200);
+  assert.equal(probe.request().headers()['x-snowshare-write'], attempt.writeId);
+  const unchanged = await probe.json();
+  assert.equal(unchanged.revision, revision);
+  assert.equal(Object.hasOwn(unchanged, 'trip'), false);
+  assert.deepEqual(guard.request().postDataJSON(), { revision, trip: base });
+  assert.equal(guard.status(), 200);
+  assert.equal((await guard.json()).revision, revision + 1);
+
+  const late = await worker.fetch(original, { DB: db });
+  assert.equal(late.status, 409);
+  const check = await worker.fetch(new Request(original.url, {
+    headers: { 'X-Snowshare-Key': original.headers.get('X-Snowshare-Key') },
+  }), { DB: db });
+  assert.equal(check.status, 200);
+  const remote = await check.json();
+  assert.equal(remote.revision, revision + 1);
+  assert.deepEqual(remote.trip, base);
+  for (const page of [guest, host]) {
+    await synced(page, 0, remote.revision);
+    const trip = await active(page);
+    assert.equal(trip.sync.revision, remote.revision);
+    assert.ok(!trip.sync.sending);
+    assert.deepEqual(trip.sync.base, remote.trip);
+    assert.equal(await page.locator('[data-edit-expense]').count(), 0);
+  }
 }
 
 async function rotateAndAddMember(host, oldLink) {
@@ -163,6 +242,46 @@ async function rejoinWithOfflineExpenses(host, guest, oldLink) {
   }
 }
 
+async function reselectDuringDuplicate(host, guest, link) {
+  const an = (await active(host)).me;
+  await Promise.all([host, guest].map(async p => {
+    await p.clock.setFixedTime(new Date('2026-01-18T12:00:00Z'));
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    await add(p, '雪场停车', '18.50', an);
+  }));
+  const { id: hostId, ...first } = (await active(host)).expenses[0];
+  const { id: guestId, ...second } = (await active(guest)).expenses[0];
+  assert.notEqual(hostId, guestId);
+  assert.deepEqual(first, second);
+  await action(host, 'manage-members');
+  await host.fill('#member-name', '晨');
+  await host.click('#add-member-form [type="submit"]');
+  await close(host);
+  await host.context().setOffline(false);
+  await synced(host, 1, 2, 3);
+  const remote = await active(host);
+
+  // 晨只在远端名单上。在处理重复之前，改用两端都已有的安加入。
+  await guest.context().setOffline(false);
+  await chooseInvite(guest, link, '晨');
+  await guest.locator('#sync-warning:visible').waitFor();
+  await join(guest, link, '安');
+  await guest.click('#sync-warning [data-action="share"]');
+  await guest.click('#one');
+  await guest.locator('#modal').waitFor({ state: 'hidden' });
+  await synced(guest, 1, remote.sync.revision, 3);
+  await guest.reload();
+  await guest.locator('#expenses-region').waitFor();
+  const restored = await active(guest);
+  assert.equal(restored.me, an);
+  assert.deepEqual(restored.expenses, remote.expenses);
+  assert.equal(await guest.locator('[data-edit-expense]').count(), 1);
+  await action(guest, 'add-expense');
+  assert.equal(await guest.inputValue('#expense-payer'), an);
+  await close(guest);
+}
+
 async function lostDisconnect(host, guest, link) {
   await add(host, '晚餐', '32.50');
   await synced(host, 1, 2);
@@ -216,6 +335,7 @@ async function run(scenario) {
     process.exitCode = 1;
   } finally {
     loseReply = null;
+    holdWrite = null;
     await Promise.all(contexts.map(c => c.close()));
   }
 }
@@ -228,7 +348,9 @@ try {
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
     args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
-  for (const scenario of [lostWrite, rejoin, rejoinWithOfflineExpenses, lostDisconnect]) await run(scenario);
+  for (const scenario of [
+    lostWrite, delayedWrite, rejoin, rejoinWithOfflineExpenses, reselectDuringDuplicate, lostDisconnect,
+  ]) await run(scenario);
 } finally {
   try { await browser?.close(); } finally {
     const closed = new Promise(resolve => server.close(resolve));

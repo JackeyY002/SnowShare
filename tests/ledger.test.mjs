@@ -6,6 +6,10 @@ test('金额精确转换为整数分，并拒绝非金额输入', () => {
   assert.equal(toCents('0.29'),29);
   assert.equal(toCents('1000000.00'),100000000);
   assert.equal(toCents(' 12.3 '),1230);
+  assert.equal(toCents('12,50'),1250);
+  assert.equal(toCents('.5'),50);
+  assert.equal(toCents(',03'),3);
+  for (const bad of ['1,234','12,3.4','12,,5','.','12,']) assert.throws(()=>toCents(bad));
   for(const bad of ['-1','1.001','1e3','Infinity','NaN','1,000','1000000.01','']) assert.throws(()=>toCents(bad));
 });
 test('均摊正确分配一分钱的尾差，包括金额小于参与人数', () => {

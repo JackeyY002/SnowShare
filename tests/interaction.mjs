@@ -94,6 +94,10 @@ async function twelvePeople(p) {
   for (const i of [6, 7, 8, 9]) await toggle(i);
   const inbound = [...ids.slice(0, 6), ids[8], ids[9]];
   assert.deepEqual(await checked(p), inbound);
+  assert.match(await p.innerText('#split-count'), /8 人/);
+  const headBottom = await p.locator('.modal-head').evaluate(e => e.getBoundingClientRect().bottom);
+  const amountBox = await p.locator('#expense-amount').boundingBox();
+  assert.ok(amountBox.y >= headBottom - 1, '挑选最后几名成员时金额仍完整可见');
   await shot(p, 'return');
   await save(p);
   const { expenses } = await trip(p);
@@ -109,6 +113,9 @@ async function twelvePeople(p) {
   const detail = await p.innerText('#modal');
   assert.ok(detail.includes('去程车费') && !detail.includes('返程车费'));
   assert.match(detail, /22\.00/); // $10 all-group expense plus $12 outbound only.
+  assert.equal(detail.match(/22\.00/g)?.length, 1);
+  assert.match(detail, /12 人平分/);
+  assert.match(detail, /8 人平分/);
   await shot(p, 'other-member');
   await p.locator('#modal [data-action="close-modal"]').first().tap();
   await p.locator('[data-page="overview"]').tap();
@@ -137,6 +144,117 @@ async function twelvePeople(p) {
   await p.locator('#modal[open] #expense-amount').waitFor();
   assert.equal(Number(await p.inputValue('#expense-amount')), 120);
   assert.deepEqual(await checked(p), ids);
+}
+
+async function partialSettlement(p) {
+  await p.fill('#trip-members', '小安,阿博,林雪,大白');
+  await p.locator('#create-trip').tap();
+  await p.locator('#expenses-region').waitFor();
+  const { members } = await trip(p);
+  assert.equal(members.length, 4);
+  const [an, bo] = members.map(m => m.id);
+  const overview = p.locator('[data-page="overview"]');
+  const balances = p.locator('[data-page="settlements"]');
+  const settle = p.locator('[data-settle]');
+  const undo = p.locator('[data-undo-transfer]');
+  const confirm = p.locator('#confirm-button');
+  const dismiss = async () => {
+    await p.locator('#modal [data-action="close-modal"]').first().tap();
+    await closed(p);
+  };
+  const checkDue = async amount => {
+    assert.equal(await settle.count(), 1);
+    assert.equal(await p.innerText('.payment:not(.history) .value'), amount);
+    const byMember = await Promise.all(members.map(m => p.innerText('[data-bill="' + m.id + '"] .value')));
+    assert.deepEqual(byMember,
+      ['待收 ' + amount, '待付 ' + amount, '已结清', '已结清']);
+  };
+
+  // 小安只垫付，雪板租金全部由阿博承担。
+  await start(p, '60');
+  await p.fill('#expense-title', '租雪板');
+  await p.locator('#toggle-all').tap();
+  await p.locator('label.participant').nth(1).tap();
+  assert.deepEqual(await checked(p), [bo]);
+  await save(p);
+  const { expenses } = await trip(p);
+  assert.equal(expenses.length, 1);
+  assert.equal(expenses[0].payer, an);
+  assert.deepEqual(expenses[0].shares, { [bo]: 6000 });
+  assert.deepEqual(await p.locator('.totals strong').allTextContents(), ['$60.00', '$0.00']);
+  await balances.tap();
+  await checkDue('$60.00');
+  await shot(p, 'balance-before');
+
+  await settle.tap();
+  assert.equal(await p.inputValue('#transfer-amount'), '60.00');
+  await p.fill('#transfer-amount', '60.01');
+  await confirm.tap();
+  await p.locator('#form-error:visible').waitFor();
+  assert.deepEqual((await trip(p)).transfers, []);
+  await p.fill('#transfer-amount', '40,00');
+  await confirm.tap();
+  await closed(p);
+  const paid = await trip(p);
+  assert.deepEqual(paid.transfers.map(t => [t.from, t.to, t.amount]), [[bo, an, 4000]]);
+  assert.deepEqual(paid.expenses, expenses);
+  await checkDue('$20.00');
+  assert.equal(await p.innerText('.history .value'), '$40.00');
+  if (capture) {
+    await p.waitForFunction(() => !document.querySelector('#toast.visible') &&
+      getComputedStyle(document.querySelector('#toast')).opacity === '0');
+    await undo.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+    await shot(p, 'balance-partial');
+  }
+
+  // Keep the copied group statement in this browser context only.
+  await p.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) { this.copied = text; } } });
+  });
+  await p.locator('[data-action="copy-settlement"]').tap();
+  const statement = await p.evaluate(() => navigator.clipboard.copied);
+  assert.match(statement, /USD.*\$60\.00/);
+  assert.match(statement, /阿博.*小安.*\$20\.00/);
+  await p.locator('[data-bill="' + bo + '"]').tap();
+  assert.equal(await p.innerText('.personal-summary strong'), '待付 $20.00');
+  assert.match(await p.innerText('.bill-totals'), /\$60\.00.*\$40\.00/);
+  await dismiss();
+
+  await overview.tap();
+  assert.deepEqual(await p.locator('.totals strong').allTextContents(), ['$60.00', '$0.00']);
+  await balances.tap();
+  await undo.tap();
+  await confirm.tap();
+  await closed(p);
+  await checkDue('$60.00');
+  assert.equal(await undo.count(), 0);
+  assert.deepEqual((await trip(p)).transfers, []);
+
+  await overview.tap();
+  const row = p.locator('[data-edit-expense="' + expenses[0].id + '"]');
+  await row.tap();
+  await p.fill('#expense-amount', '99');
+  await dismiss();
+  assert.deepEqual((await trip(p)).expenses, expenses);
+  await row.tap();
+  assert.equal(await p.inputValue('#expense-amount'), '60.00');
+  assert.deepEqual(await checked(p), [bo]);
+  await p.fill('#expense-amount', '65.25');
+  await save(p);
+  assert.deepEqual(await p.locator('.totals strong').allTextContents(), ['$65.25', '$0.00']);
+  await balances.tap();
+  await checkDue('$65.25');
+  await overview.tap();
+  await row.tap();
+  await p.locator('[data-delete-expense]').tap();
+  await confirm.tap();
+  await closed(p);
+  assert.deepEqual((await trip(p)).expenses, []);
+  await p.locator('#expenses-region .empty').waitFor();
+  await balances.tap();
+  await p.locator('.balances .settled').waitFor();
+  assert.equal(await settle.count(), 0);
+  assert.deepEqual(await p.locator('.balance-row .value').allTextContents(), Array(4).fill('已结清'));
 }
 
 async function narrowScreen(p) {
@@ -170,7 +288,9 @@ try {
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port + '/';
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
-  for (const [width, height, run] of [[390, 844, twelvePeople], [320, 680, narrowScreen]]) {
+  for (const [width, height, run] of [
+    [390, 844, twelvePeople], [390, 844, partialSettlement], [320, 680, narrowScreen],
+  ]) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
     try {
       await context.route('**/*', route => route.request().url().startsWith(url) ? route.continue() : route.abort());

@@ -12,7 +12,8 @@ const newKey = () => randomBytes(32).toString('hex');
 async function room(t, create = true) {
   const db = await openDatabase(':memory:');
   t.after(() => db.close());
-  const url = new URL('/api/trips/' + randomUUID(), 'https://snowshare.test');
+  const id = randomUUID();
+  const url = new URL('/api/trips/' + id, 'https://snowshare.test');
   const owner = newKey(), editor = newKey();
   const trip = sharedData(demoState().trips[0]);
 
@@ -40,7 +41,8 @@ async function room(t, create = true) {
     const created = await send('POST', owner, { trip, invite: editor }, 201);
     assert.equal(created.revision, 1);
   }
-  return { send, owner, editor, trip };
+  const stored = () => db.prepare('SELECT body, owner, editor FROM shared_trips WHERE id=?').bind(id).first();
+  return { send, owner, editor, trip, stored };
 }
 
 test('受邀成员能读取和更新单个行程，身份和共享密钥不随账本传递', async t => {
@@ -104,6 +106,23 @@ test('未知密钥无法查看或写入，只有所有者能更换邀请和停�
   await send('DELETE', owner, { revision: 2 });
   await send('GET', invite, undefined, 404);
   await send('GET', owner, undefined, 404);
+});
+
+test('停止共享后清空数据和凭据，迟到的原始创建请求不能复活账本', async t => {
+  const { send, owner, editor, trip, stored } = await room(t);
+  const updated = structuredClone(trip);
+  updated.expenses[0].note = '更新后的房费';
+  await send('PUT', editor, { revision: 1, trip: updated, writeId: randomUUID() });
+  await send('DELETE', owner, { revision: 2 });
+  const row = await stored();
+  assert.ok(row, '保留原房间 ID，防止延迟创建请求复用');
+  assert.ok(row.body === '{}' && row.owner === '' && row.editor === '');
+  await send('POST', owner, { trip, invite: editor }, 409);
+  for (const key of [owner, editor]) {
+    await send('GET', key, undefined, 404);
+    await send('PUT', key, { revision: 1, trip }, 404);
+  }
+  assert.deepEqual(await stored(), row);
 });
 
 test('拒绝损坏的行程和不合法的分摊，保留上次有效账本及版本', async t => {
@@ -269,6 +288,41 @@ function installments() {
   const first = payment(), second = payment();
   return { base, first, second, payment };
 }
+
+test('同向等额转账分别登记在相邻两天需核对，相隔两天则保留两笔', () => {
+  const { base, first, second } = installments();
+  const late = { ...second, date: '2027-01-01' };
+  for (const [date, adjacent] of [['2026-12-31', true], ['2026-12-30', false]]) {
+    const early = { ...first, date };
+    for (const [mine, theirs] of [[early, late], [late, early]]) {
+      const result = mergeTrip(base, { ...base, transfers: [mine] }, { ...base, transfers: [theirs] });
+      assert.deepEqual(result.conflicts, adjacent ? ['疑似重复转账'] : []);
+      assert.deepEqual(result.duplicates, adjacent ? [mine] : []);
+      assert.deepEqual(result.merged.transfers, [theirs, mine]);
+      if (!adjacent) assert.deepEqual(settlementPlan(result.merged), []);
+    }
+  }
+});
+
+test('同一支出或转账一端新记一笔、另一端新记两笔时不可按一对一处理', () => {
+  const { base, payment } = installments();
+  const expense = () => ({ ...base.expenses[0], id: randomUUID() });
+  for (const [key, make, matches] of [
+    ['expenses', expense, 'repeatedExpenses'],
+    ['transfers', payment, 'duplicates'],
+  ]) {
+    const one = [make()], two = [make(), make()];
+    const add = rows => ({ ...base, [key]: [...base[key], ...rows] });
+    assert.equal(mergeTrip(base, add(one), add([two[0]])).ambiguous, false);
+    for (const [mine, theirs] of [[one, two], [two, one]]) {
+      const result = mergeTrip(base, add(mine), add(theirs));
+      assert.equal(result.ambiguous, true);
+      assert.equal(result.conflicts.length, 1);
+      assert.deepEqual(result[matches], mine);
+      assert.deepEqual(result.merged[key], [...base[key], ...theirs, ...mine]);
+    }
+  }
+});
 
 test('两笔等额转账均已写入，丢失回执后原样重试按相同 ID 各保留一次', async t => {
   const { send, owner, editor } = await room(t, false);

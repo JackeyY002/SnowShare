@@ -5,8 +5,12 @@ const files = ['/', '/index.html', '/app.js', '/version.js', '/ledger.js', '/sha
   '/storage.js', '/sync.js', '/entry.js', '/style.css', '/ski.css', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(files.map(path => new Request(path, { cache: 'reload', redirect: 'error' })))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(files.map(path => new Request(path, { cache: 'reload', redirect: 'error' })));
+    // The next navigation uses the new shell, without reloading an open form.
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

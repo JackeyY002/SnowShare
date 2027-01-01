@@ -174,7 +174,7 @@ async function verifyBalances(pages, members, expected, index) {
     assert.ok((await modal.locator('#modal-title').innerText()).includes(names[other]));
     checkNet(await summary.locator('strong').innerText(), net);
     const totals = await summary.locator('.bill-totals').allInnerTexts();
-    assert.deepEqual(amounts(totals.join(' ')), [paid, owed].filter(n => n !== 0));
+    assert.deepEqual(amounts(totals.join(' ')), paid && owed ? [paid, owed] : []);
 
     const details = await modal.locator('.bill-row').evaluateAll(items => items.map(item => {
       const [title, share] = item.querySelectorAll('strong');
@@ -243,7 +243,7 @@ try {
     phase = 'balances and personal bills';
     await verifyBalances(pages, members, expected, i);
     assert.equal(pageErrors, 0);
-    console.log(`PASS round=${round} offline=${offline + 1} records=${expected.length} elapsed=${Math.round(performance.now() - start)}s`);
+    console.log(`PASS round=${round} offline=${offline + 1} records=${expected.length} elapsed=${Math.round(performance.now() - start)}ms`);
     if (minutes) await sleep(Math.max(0, Math.min(start + 60_000, end) - performance.now()));
   }
   phase = 'final convergence';

@@ -40,15 +40,37 @@ export function mergeTrip(base, local, remote) {
       remote[key].filter(p=>!before.has(p.id) && !mine.has(p.id))];
   }
   const [myPayments, otherPayments] = separateAdds('transfers');
-  const paymentKey = p=>JSON.stringify([p.from,p.to,p.date,p.amount]);
-  const paymentKeys = new Set(otherPayments.map(paymentKey));
-  const duplicates = myPayments.filter(p=>paymentKeys.has(paymentKey(p)));
+  const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
+  let ambiguous = false;
+  let otherPaymentDate;
+  function matches(mine, others, key, offsets=[0]) {
+    const index = new Map();
+    for (const row of others) {
+      const id=key(row);
+      if (!index.has(id)) index.set(id,[]);
+      index.get(id).push(row);
+    }
+    const possible = mine.filter(row=>{
+      let count=0;
+      for (const offset of offsets) {
+        const candidates=index.get(key(row,offset));
+        if (!candidates) continue;
+        count+=candidates.length;
+        if (offset) otherPaymentDate=candidates[0].date;
+      }
+      if (count>1) ambiguous=true;
+      return count>0;
+    });
+    if (possible.length>1) ambiguous=true;
+    return possible;
+  }
+  // A payer and recipient in different time zones can post the same payment a day apart.
+  const duplicates = matches(myPayments, otherPayments, paymentKey, [0,-1,1]);
   if(duplicates.length) conflicts.push('疑似重复转账');
   const [myExpenses, otherExpenses] = separateAdds('expenses');
   const expenseKey = e=>JSON.stringify([e.title.trim(),e.kind || 'expense',e.payer,e.date,e.amount,
     Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
-  const expenseKeys = new Set(otherExpenses.map(expenseKey));
-  const repeatedExpenses = myExpenses.filter(e=>expenseKeys.has(expenseKey(e)));
+  const repeatedExpenses = matches(myExpenses, otherExpenses, expenseKey);
   if(repeatedExpenses.length) conflicts.push('疑似重复支出');
-  return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses };
+  return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses, ambiguous, otherPaymentDate };
 }
