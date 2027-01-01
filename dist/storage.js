@@ -1,7 +1,10 @@
 import {sharedData} from './shared.js';
 import { demoState, uid, validateState } from './ledger.js';
 
-const STORAGE_KEY = 'snowshare-ledger-v1';
+// An already cached 1.x entry may still import these two names during upgrade.
+// Never restore the 1.x write path, even if only half of its modules were cached.
+export const STORAGE_KEY = 'snowshare-ledger-v1';
+export function persist() { throw new Error('版本已更新，请刷新后登录雪伴。'); }
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 
 export function serialize(state) {
