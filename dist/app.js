@@ -740,7 +740,8 @@ function setupNames() {
       event.preventDefault();input.value=names.pop();draw();
     }
   };
-  $('#trip-form').oninput=()=>$('#form-error').classList.remove('visible');
+  // Clear the previous warning before a delimiter validates this name.
+  $('#trip-form').addEventListener('input',()=>$('#form-error').classList.remove('visible'),true);
   const nickname=$('#my-name');
   $('#trip-name').onkeydown=nickname.onkeydown=event=>{
     if (event.key!=='Enter' || event.isComposing || event.keyCode===229) return;
