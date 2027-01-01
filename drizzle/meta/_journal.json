@@ -15,6 +15,13 @@
       "when": 1798776383769,
       "tag": "0001_cloud_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798778829477,
+      "tag": "0002_retired_journeys",
+      "breakpoints": true
     }
   ]
 }

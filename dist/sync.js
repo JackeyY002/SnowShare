@@ -2,41 +2,51 @@ import { uid, validateState } from './ledger.js';
 import { sharedData, mergeTrip, same } from './shared.js';
 
 // The server verifies the Sites session. This value only detects a switched account.
-let account = null;
-export function forgetAccount() { account = null; }
+let account = null, session = 0;
+export function forgetAccount() { account = null; session++; }
+const expired = () => Object.assign(new Error('请重新登录。'), {status:401});
 
-export async function request(path, method='GET', data, key) {
-  const guard = account;
+export async function request(path, method='GET', data, key, writeId) {
+  const guard = account, started = session;
   const headers = {Accept:'application/json'};
   if (guard) headers['X-Snowshare-Account']=guard;
+  if (writeId) headers['X-Snowshare-Write']=writeId;
   if (key) headers['X-Snowshare-Key']=key;
   if (data) headers['Content-Type']='application/json';
-  if (method !== 'GET' && !navigator.onLine) throw new Error('当前离线，尚未保存。请保留此页，联网后重试。');
+  if (method !== 'GET' && !navigator.onLine) throw new Error('还没保存，联网后再试。关闭本页会丢失输入。');
   let result, payload;
   try {
     result = await fetch('/api/'+path,{method, headers, cache:'no-store', credentials:'same-origin',
       referrerPolicy:'no-referrer',redirect:'manual',signal:AbortSignal.timeout(15000),
       body: data ? JSON.stringify(data) : undefined});
-    if (result.type !== 'opaqueredirect') payload = await result.json();
+    if (result.type!=='opaqueredirect' && result.status!==401) payload = await result.json();
   } catch {
-    throw new Error(method==='GET' ? '暂时无法连接云端，请联网后重试。' :
-      '尚未确认云端保存结果。请保留此页，联网后重试或核对旅程。');
+    if (started!==session || guard!==account) throw expired();
+    const writing=method!=='GET';
+    throw Object.assign(new Error(writing
+      ? '结果待核对，请保留本页，联网后重试。请勿另记一笔。'
+      : '暂时无法连接云端，请联网后重试。'), {unknown:writing});
   }
-  if (result.type==='opaqueredirect' || result.status===401 || guard!==account) {
-    if (guard===account && account) window.dispatchEvent(new Event('session-ended'));
-    throw Object.assign(new Error('请重新登录。'),{status:401});
+  if (started!==session || guard!==account) throw expired();
+  if (result.type==='opaqueredirect' || result.status===401 ||
+      (guard && payload?.account && payload.account!==guard) ||
+      (result.status===403 && payload?.registrationRequired)) {
+    if (guard) window.dispatchEvent(new Event('session-ended'));
+    throw expired();
   }
-  if (!result.ok) throw Object.assign(new Error(payload?.error || '无法完成，请稍后重试。'),{status:result.status});
-  if (path==='account') account=payload.account;
+  if (!result.ok) throw Object.assign(new Error(payload?.error || '无法完成，请稍后重试。'),
+    {status:result.status,unknown:method!=='GET' && result.status>=500});
+  if (path==='account' && payload.account) account=payload.account;
   return payload;
 }
 
-export async function readTrip(id) {
-  const {trip} = await request('books/'+id);
+async function snapshot(id, writeId) {
+  const {trip,applied} = await request('books/'+id,'GET',undefined,undefined,writeId);
   if (trip.id!==id) throw new Error('旅程不一致，请重新加载。');
   validateState({version:1,active:id,trips:[trip]});
-  return trip;
+  return {trip,applied};
 }
+export async function readTrip(id) { return (await snapshot(id)).trip; }
 export async function listTrips(previous) {
   const {books}=await request('books');
   const next=[];
@@ -54,19 +64,51 @@ export async function createTrip(t) {
   return readTrip(t.id);
 }
 
-export async function saveTrip(original, draft) {
-  let base=original, data=sharedData(draft);
-  const writeId=uid();
+// Each dialog owns one operation, including its retries. Never persist the draft.
+// Only an explicit conflict or a receipt lookup can make replay safe.
+export async function saveTrip(original, draft, intent={}) {
+  const input=sharedData(draft);
+  let base=original, data=input;
+  const writeId=intent.writeId ??= uid();
+  if (intent.pending) {
+    const sent=intent.pending;
+    const {trip,applied}=await snapshot(original.id,writeId);
+    if (!same(input,sent.input)) {
+      throw new Error('上次提交后输入有变化。请先关闭窗口核对原记录，再编辑。');
+    }
+    if (applied || sent.confirmed) {
+      intent.reviewed=true;
+      intent.pending=null;
+      return trip;
+    }
+    // The server retains receipts over a window of 128 revisions. A missing
+    // receipt outside it is inconclusive, even if the row is absent today.
+    if (applied!==false || trip.sync.revision-sent.base.sync.revision>=128) {
+      throw new Error('已无法核对上次回执。请关闭窗口查看最新记录，未重新提交。');
+    }
+    ({base,data}=sent);
+  }
   for (let tries=0; tries<4; tries++) {
+    intent.pending={base,data,input};
     try {
-      await request('books/'+base.id,'PUT',{trip:data,revision:base.sync.revision,writeId});
-      return readTrip(base.id);
+      const result=await request('books/'+base.id,'PUT',{trip:data,revision:base.sync.revision,writeId});
+      intent.pending.confirmed=true;
+      const fresh=await readTrip(base.id);
+      intent.reviewed=result.alreadySaved || fresh.sync.revision!==base.sync.revision+1;
+      intent.pending=null;
+      return fresh;
     } catch (err) {
+      if (err.status===401 || err.status===404) throw err;
+      if (intent.pending.confirmed || err.unknown) {
+        throw Object.assign(new Error('结果待核对。请保留本页，点下方按钮核对，勿另记一笔。'),{unknown:true});
+      }
+      intent.pending=null;
       if (err.status!==409) throw err;
     }
-    const remote=await readTrip(base.id);
+    const {trip:remote,applied}=await snapshot(base.id,writeId);
+    if (applied) { intent.reviewed=true; return remote; }
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
-    const {merged, conflicts, ambiguous, duplicates, repeatedExpenses}=mergeTrip(
+    const {merged, conflicts, ambiguous, duplicates, repeatedExpenses, otherPaymentDate}=mergeTrip(
       sharedData(base),data,sharedData(remote));
     if (conflicts.length) {
       if (ambiguous || conflicts.length!==1 || duplicates.length+repeatedExpenses.length!==1) {
@@ -74,12 +116,13 @@ export async function saveTrip(original, draft) {
       }
       const row=duplicates[0] || repeatedExpenses[0];
       const kind=duplicates.length?'转账':'支出';
-      if (!window.confirm('另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。')) {
+      const dates=otherPaymentDate?'日期为 '+otherPaymentDate+' 和 '+row.date+'。':'';
+      if (!window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。')) {
         const field=duplicates.length?'transfers':'expenses';
         merged[field]=merged[field].filter(item=>item.id!==row.id);
       }
     }
-    if (same(merged,sharedData(remote))) return remote;
+    if (same(merged,sharedData(remote))) { intent.reviewed=true; return remote; }
     base=remote;
     data=merged;
   }

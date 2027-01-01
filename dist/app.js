@@ -27,6 +27,7 @@ const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#1
 const emptyBook = () => ({version:1,active:null,trips:[]});
 let state=emptyBook(), profile=null, pendingInvite=null;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
+let intent={}, edited=false;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
@@ -52,6 +53,18 @@ function notify(message) {
 }
 function showFailure(err) {
   if (err.status===401) return;
+  if (err.status===404 && viewId && screen==='ready') {
+    closeModal();
+    removeJourney(viewId);
+    notify('这趟旅程已删除或不再共享');
+    return;
+  }
+  if (intent.pending) {
+    uncertain=true;
+    paintConnection();
+    const button=document.querySelector('.save-expense, #confirm-button, .modal-foot [type=submit]');
+    if (button) button.textContent='核对并重试';
+  }
   if ($('#modal').open) formError(err);
   else if ($('#account-error')) {
     $('#account-error').textContent=err.message;
@@ -88,8 +101,10 @@ function applyTrip(t) {
 async function updateTrip(mutator) {
   const current=trip(), next=structuredClone(current);
   mutator(next);
-  const updated = await saveTrip(current,next);
+  const updated = await saveTrip(current,next,intent);
   applyTrip(updated);
+  if (intent.reviewed) notify('已核对云端，显示最新记录。没有重复提交。');
+  return !intent.reviewed;
 }
 // The illustration stays outside the controls and works offline.
 function alpineScene() {
@@ -139,7 +154,7 @@ function footer() {
 }
 function cloudStatus() {
   if (offline) return '已离线';
-  if (uncertain) return '待核对';
+  if (uncertain || intent.pending) return '待核对';
   return '已存云端';
 }
 function journeyCard(t, index) {
@@ -176,6 +191,7 @@ function journeys() {
     <header class="account-bar">${brand()}<button data-action="account" class="profile-button">
       <span class="profile-badge">${esc(Array.from(profile.nickname)[0])}</span><span>${esc(profile.nickname)}</span></button></header>
     ${notices()}
+    ${inviteHint?'<p class="storage-warning">请重新打开朋友发来的邀请链接，选择你的名字。</p>':''}
     ${hasOld?`<aside class="legacy">发现旧版账本<button class="text-button" data-action="migrate">迁移到云端</button></aside>`:''}
     <section id="journeys">${list}</section>
     ${footer()}</main>`;
@@ -289,12 +305,28 @@ function setPage(next) {
 }
 
 function openModal(title, subtitle, body, footer = '') {
+  intent={};
+  edited=false;
   const modal = $('#modal');
   modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容再结算。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
+  for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
   if (!modal.open) modal.showModal();
   modal.scrollTop=0;
 }
-function closeModal() { $('#modal').close(); expenseDraft=null; }
+function closeModal() { $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
+function canDiscard() {
+  if (saving) return false;
+  if (intent.pending) return window.confirm('保存结果待核对。仍要关闭吗？请先查看最新记录再补记。');
+  return !edited || window.confirm('关闭会丢失未保存的输入。确定放弃吗？');
+}
+$('#modal').addEventListener('input',event=>{
+  if (event.target.closest('#expense-form, #transfer-amount, #paid-by, #paid-to, #trip-form')) edited=true;
+});
+window.addEventListener('beforeunload',event=>{
+  if (!edited && !intent.pending) return;
+  event.preventDefault();
+  event.returnValue=true;
+});
 function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
 function expenseModal(id) {
@@ -327,7 +359,11 @@ function books() {
 window.addEventListener('popstate',()=>{
   if (location.hash.startsWith('#join=')) return;
   if (saving) return;
-  if ($('#modal').open) closeModal();
+  if ($('#modal').open) {
+    if (viewId && !history.state?.inside) history.pushState({inside:true},'',location.pathname);
+    if (canDiscard()) closeModal();
+    return;
+  }
   viewId=null;
   setPage('overview');
 });
@@ -502,7 +538,7 @@ function confirmSettlement(index) {
     if(!validDate(date)) throw new Error('请填写转账日期。');
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
-    if (p) {
+    if (p && !intent.pending) {
       const latest=await readTrip(t.id);
       if (latest.sync.revision!==t.sync.revision) {
         if (latest.transfers.some(item=>item.id===transferId)) {
@@ -515,8 +551,9 @@ function confirmSettlement(index) {
         }
       }
     }
-    await updateTrip(current=>current.transfers.push({from,to,amount,id:transferId,date}));
-    notify('转账已记录，余额已更新');
+    if (await updateTrip(current=>current.transfers.push({from,to,amount,id:transferId,date}))) {
+      notify('转账已记录，余额已更新');
+    }
   },`<div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
     <small>只记录已完成的转账，不会扣款。</small>`);
 }
@@ -623,7 +660,7 @@ const actions={
   'refresh-account':()=>location.reload(),
   'delete-account':deleteAccount,
   transfer:()=>confirmSettlement(),
-  'close-modal':closeModal,
+  'close-modal':()=>{if(canDiscard())closeModal();},
   'delete-trip':()=>{
     const t=trip();
     if (!t.sync.owner || t.sync.shared) return;
@@ -675,7 +712,14 @@ document.addEventListener('submit',event=>{
   work(async()=>{
     if(form.id==='account-form' || form.id==='rename-account') {
       const registering=form.id==='account-form';
-      profile=await request('account',registering?'POST':'PATCH',{nickname:form.elements.nickname.value.trim()});
+      const nickname=form.elements.nickname.value.trim();
+      try { profile=await request('account',registering?'POST':'PATCH',{nickname}); }
+      catch (err) {
+        if (!registering || err.status!==409) throw err;
+        // Registration may have succeeded on another tab or lost its response.
+        profile=await request('account');
+        if (!profile.nickname) throw err;
+      }
       if(registering) await loadHome();
       else {closeModal();render();notify('昵称已更新');}
     } else if(form.id==='expense-form') await expenseDraft.save();
@@ -689,7 +733,7 @@ document.addEventListener('submit',event=>{
       if(!name)throw new Error('请输入成员名字。');
       if(trip().members.some(m=>nicknameKey(m.name)===nicknameKey(name)))throw new Error('这个名字已在账本中，请换一个昵称。');
       if(trip().members.length>=50)throw new Error('一个旅程最多添加 50 位成员。');
-      await updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();$('#member-name').focus();
+      await updateTrip(t=>t.members.push({id:intent.member??=uid(),name}));manageMembers();$('#member-name').focus();
     } else if(form.id==='rename-member-form'){
       const name=String(new FormData(form).get('name')).trim(), id=form.dataset.id;
       if(!name)throw new Error('请输入成员名字。');
@@ -699,19 +743,56 @@ document.addEventListener('submit',event=>{
   });
 });
 $('#import-file').addEventListener('change',event=>{const file=event.target.files[0];if(file)work(()=>importJSON(file));});
-$('#modal').addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+$('#modal').addEventListener('cancel',event=>{if(!canDiscard())event.preventDefault();});
 $('#modal').addEventListener('click',event=>{
   if (event.target!==$('#modal') || saving) return;
   const r=$('#modal').getBoundingClientRect();
-  if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();
+  if((event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) && canDiscard())closeModal();
 });
 $('#modal').addEventListener('close',()=>{
-  if(!$('#modal').open){expenseDraft=null;$('#modal').replaceChildren();refresh();}
+  if(!$('#modal').open){edited=false;intent={};expenseDraft=null;$('#modal').replaceChildren();refresh();}
 });
 
 const signOutLink = label => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=%2F">${label}</a>`;
+// An invited visitor signs in in a top-level tab. Only a one-use rendezvous
+// name reaches the login redirect. The invitation stays in open page memory.
+const returning=new URL(location.href).searchParams.get('resume');
+let resumeChannel, inviteHint=!!returning;
+function stopResume() {
+  resumeChannel?.close();
+  resumeChannel=null;
+}
+function loginLink() {
+  stopResume();
+  if (!pendingInvite) return '/signin-with-chatgpt?return_to=%2F';
+  const nonce=sessionChannel ? uid() : 'invite';
+  if (sessionChannel) {
+    resumeChannel=new BroadcastChannel('resume-'+nonce);
+    resumeChannel.onmessage=event=>{
+      if (event.data!=='ready' || screen!=='login' || !pendingInvite) return;
+      resumeChannel.postMessage(pendingInvite[0]);
+      stopResume();
+      pendingInvite=null;
+      work(boot);
+    };
+  }
+  return '/signin-with-chatgpt?return_to='+encodeURIComponent('/?resume='+nonce);
+}
+async function resumeInvite() {
+  if (!returning || pendingInvite || !sessionChannel || !/^[0-9a-f-]{36}$/.test(returning)) return;
+  const channel=new BroadcastChannel('resume-'+returning);
+  const match=await new Promise(resolve=>{
+    const timer=setTimeout(()=>resolve(null),1200);
+    channel.onmessage=event=>{
+      clearTimeout(timer);
+      resolve(String(event.data).match(invitePattern));
+    };
+    channel.postMessage('ready');
+  });
+  channel.close();
+  if (match && profile) {pendingInvite=match;inviteHint=false;}
+}
 function renderAccount() {
-  const signIn='/signin-with-chatgpt?return_to=%2F';
   let body='';
   if (screen==='loading') body='<p role="status">正在打开你的雪伴账号…</p>';
   else if (screen==='error') body=`<h1>暂时无法连接</h1><p>${esc(message)}</p><button class="button primary" data-action="retry">重新连接</button>`;
@@ -726,10 +807,12 @@ function renderAccount() {
       </form>
       <div class="under-form">${signOutLink('换一个账号登录')}</div>`;
   } else {
+    const signIn=loginLink();
+    const target=resumeChannel?'_blank':'_top';
     body=`<h1>一起滑雪，轻松分账</h1>
-      <p>${pendingInvite?'登录后请重新打开邀请链接，加入朋友的旅程。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
-      <a class="button primary" href="${signIn}" target="_top">使用 ChatGPT 登录</a>
-      <div class="under-form"><span>首次使用？</span><a class="text-button" href="${signIn}" target="_top">注册雪伴账号</a></div>`;
+      <p>${pendingInvite?'登录后选择自己的名字。如果没有看到名单，请重新打开原邀请链接。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
+      <a class="button primary" href="${signIn}" target="${target}" rel="noopener noreferrer">使用 ChatGPT 登录</a>
+      <div class="under-form"><span>首次使用？</span><a class="text-button" href="${signIn}" target="${target}" rel="noopener noreferrer">注册雪伴账号</a></div>`;
   }
   $('#app').innerHTML=`<main class="welcome auth" id="main">${brand()}
     <section class="new-book">${alpineScene()}<div class="welcome-body">${body}</div></section>
@@ -771,12 +854,19 @@ function clearSession() {
   state=emptyBook();
   viewId=null;
   page='overview';
+  stopResume();
   pendingInvite=null;
+  inviteHint=false;
   hasOld=false;
   screen='login';
   if ($('#modal').open) closeModal();
+  expenseDraft=null;
+  edited=false;
+  intent={};
   $('#modal').replaceChildren();
   $('#import-file').value='';
+  clearTimeout(toastTimer);
+  $('#toast').classList.remove('visible');
   $('#toast').textContent='';
   history.replaceState(null,'',location.pathname);
   render();
@@ -788,9 +878,11 @@ document.addEventListener('click',e=>{
     clearSession();
   }
 });
-sessionChannel?.addEventListener('message',event=>{if(event.data==='end')clearSession();});
+sessionChannel?.addEventListener('message',({data})=>{
+  if (data==='end' || (profile && data?.account && data.account!==profile.account)) clearSession();
+});
 window.addEventListener('session-ended',clearSession);
-window.addEventListener('pagehide',()=>{if(screen==='ready')clearSession();});
+window.addEventListener('pagehide',()=>{clearSession();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 
 function migrationModal() {
@@ -861,6 +953,7 @@ async function invitePanel(t,action) {
 function takeInvite() {
   if (!location.hash.startsWith('#join=')) return;
   pendingInvite=location.hash.match(invitePattern) || false;
+  inviteHint=false;
   history.replaceState(null,'',location.pathname);
 }
 async function joinInvite(match) {
@@ -925,7 +1018,7 @@ async function refresh() {
     if (token!==epoch || screen!=='ready') return;
     uncertain=false;
     // Always drop an inaccessible trip, even if the old page has a dialog open.
-    if(viewId && !trips.some(t=>t.id===viewId)) {
+    if(state.trips.some(old=>!trips.some(t=>t.id===old.id)) && (!viewId || !trips.some(t=>t.id===viewId))) {
       if ($('#modal').open) closeModal();
       viewId=null;
       notify('这趟旅程已删除或不再共享');
@@ -942,7 +1035,10 @@ async function refresh() {
       render();
     }
   } catch(err) {
-    if (token===epoch && screen==='ready') uncertain=true;
+    if (token===epoch && screen==='ready') {
+      if (err.status===404 && viewId) { if ($('#modal').open) closeModal(); removeJourney(viewId); }
+      uncertain=true;
+    }
   } finally {loading=false;paintConnection();}
 }
 async function loadHome() {
@@ -962,6 +1058,9 @@ async function boot() {
   screen='loading';render();
   try {profile=await request('account');}
   catch(err) {screen=err.status===401?'login':'error';message=err.message;render();return;}
+  sessionChannel?.postMessage({account:profile.account});
+  if (returning) await resumeInvite();
+  if (!profile) return;
   if(!profile.nickname){screen='register';render();return;}
   await loadHome();
 }
@@ -971,4 +1070,5 @@ window.addEventListener('offline',()=>{offline=true;paintConnection();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 setInterval(refresh,10000);
 takeInvite();
+if (returning) history.replaceState(null,'',location.pathname);
 work(boot);
