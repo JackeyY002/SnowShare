@@ -322,7 +322,7 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 .detail-main,.detail-split,#expense-detail li {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .detail-main {margin-top:6px}
 .detail-main h3 {flex:1 1 5em;font-size:1.125rem;min-width:0;line-height:1.35}
-.detail-main>strong {font-size:1.375rem;max-width:100%;margin-left:auto}
+.detail-main>strong {font-size:min(1.375rem,10cqi);white-space:nowrap;margin-left:auto}
 .detail-by,.detail-original {font-size:.875rem;color:var(--muted);margin-top:6px}
 .detail-split {margin-top:18px;padding-top:14px;border-top:1px solid var(--line);justify-content:space-between}
 .detail-split h3,.detail-note h3 {font-weight:550;font-size:.9rem;color:var(--muted)}
@@ -331,7 +331,12 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 #expense-detail li {min-height:46px;row-gap:0;padding:5px 0}
 #expense-detail .avatar {width:30px;height:30px;font-size:.875rem}
 #expense-detail li span:not(.avatar) {flex:1 1 4em;min-width:0}
-#expense-detail li strong {font-weight:550;margin-left:auto;max-width:100%}
+#expense-detail li strong {font-size:min(1rem,10cqi);font-weight:550;margin-left:auto;white-space:nowrap}
+.whole-amount {display:inline-block;white-space:nowrap;font-size:min(1em,10cqi)}
+.bill-expense {flex-wrap:wrap;row-gap:6px}
+.bill-expense>span:first-child {flex:1 1 8em}
+.bill-expense>span:last-child {flex:none;max-width:100%;margin-left:auto}
+.bill-expense>span:last-child strong {font-size:min(1rem,10cqi);white-space:nowrap}
 .detail-mine {color:var(--blue);font-weight:550}
 .detail-note {padding-top:14px;border-top:1px solid var(--line);margin-top:8px}
 .detail-note p {white-space:pre-wrap;margin-top:4px}
@@ -339,5 +344,6 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 #detail-image {display:block;max-width:100%;margin:4px auto;border-radius:10px}
 @container (max-width:15em) {
   #expense-detail .avatar {display:none}
-  .detail-main>strong {width:100%}
+  .detail-main {align-items:flex-start}
+  .detail-main>strong {order:-1;width:100%}
 }

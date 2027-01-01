@@ -1,0 +1,108 @@
+// Read the actual stored shares from list, search and another member's bill.
+import {run,url,assert,bookId,device,click,action,close,modalClosed,inspect,editExpense,save,latest,fit,shot,ready} from './cloud-fixture.mjs';
+import {seedBooks} from './seed-books.mjs';
+import {demoState,allocate} from '../dist/ledger.js';
+const names=['小安','小博','小晨','小丁','小杰','春','冬','Alex','夏','元','雪松','长名字的领队小满'];
+const members=names.map((name,i)=>({id:'p'+(i+1),name}));
+const demo=demoState().trips[0],base=demo.expenses[0];
+const parking={...base,id:'first',title:'北坡停车',amount:1801,category:'travel',payer:'p1',date:'2026-12-31',note:'',shares:allocate(1801,['p2','p3','p4'])};
+const later={...parking,id:'second',date:'2027-01-01'};
+const legacy={...parking,id:'legacy',payer:'p3',mode:'custom',title:'旧账分摊',amount:6000,values:{p1:'0',p2:'45',p4:'15'},shares:{p1:0,p2:4500,p4:1500}};
+const credit={...parking,id:'credit',refundOf:'first',kind:'refund',amount:600,mode:'custom',
+  title:'停车退款',shares:{p2:200,p3:200,p4:200},date:'2027-01-02'};
+delete credit.values;
+const pass={...parking,id:'pass',amount:120001,payer:'p12',title:'北坡雪票',category:'lift',shares:allocate(120001,members.map(m=>m.id)),note:'仅团内核对 <i>勿转发</i>\n第二行'};
+const big={...pass,id:'big',title:'太浩湖北坡停车场'.repeat(10),amount:100000000,shares:allocate(100000000,members.map(m=>m.id))};
+const padding=Array.from({length:16},(_,n)=>({...parking,id:'food'+n,title:'滑雪日午餐',amount:3000,payer:'p1',category:'food',shares:allocate(3000,['p1','p2','p3'])}));
+const data={...demo,members,expenses:[...padding,parking,later,legacy,credit,pass,big]};
+const open=async(p,id)=>{
+  await click(p,'[data-edit-expense="'+id+'"]');
+  await p.waitForSelector('#expense-detail');
+  assert.equal(await p.locator('#modal :is(form,input,textarea,select,[data-delete-expense],.save-expense,#record-refund)').count(),0);
+  assert.equal(await p.innerText('#edit-expense'),'编辑');
+  assert(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))));
+  await fit(p);
+};
+const capture=async(p,name)=>{
+  await ready(p);await fit(p);
+  await p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+  await shot(p,'detail-'+name);
+};
+const leave=async p=>{await close(p);await modalClosed(p);};
+async function prepare(name,trip,width) {
+  const api=await seedBooks(name,1,trip),p=await device(name,width);
+  await p.goto(url);await p.waitForSelector('.journey');const id=await bookId(p);
+  await click(p,'.journey');await p.waitForSelector('#expenses-region');
+  return {p,id,read:async()=> (await api('books/'+id)).trip};
+}
+await run(async()=>{
+  const {p,id,read}=await prepare('viewer',data,390);
+  const original=await read();let writes=0;
+  p.on('request',r=>{if(!['GET','HEAD'].includes(r.method()))writes++;});
+  await open(p,'first');
+  assert.match(await p.innerText('.detail-by'),/2026-12-31.*小安（我）垫付/);
+  assert.match(await p.innerText('.detail-split'),/我仅垫付/);
+  assert.equal(await p.locator('.detail-mine,.detail-note,#detail-photo').count(),0);
+  assert.deepEqual(await p.locator('#expense-detail li strong').allInnerTexts(),['$6.01','$6.00','$6.00']);
+  await capture(p,'only-payer');await leave(p);
+  await open(p,'credit');assert.match(await p.innerText('#modal-title'),/退款/);
+  assert.equal(await p.innerText('.detail-main>strong'),'-$6.00');
+  assert.match(await p.innerText('.detail-by'),/小安（我）收到退款/);
+  assert.match(await p.innerText('.detail-original'),/2026-12-31.*北坡停车.*18\.01/);
+  assert.match(await p.innerText('.detail-split'),/我仅代收/);
+  assert.deepEqual(await p.locator('#expense-detail li strong').allInnerTexts(),['$2.00','$2.00','$2.00']);
+  await capture(p,'refund');await leave(p);
+  await open(p,'legacy');
+  assert.deepEqual(await p.locator('#expense-detail li strong').allInnerTexts(),['$0.00','$45.00','$15.00']);
+  assert.match(await p.innerText('.detail-mine'),/小安（我）/);await capture(p,'zero-share');await leave(p);
+  await click(p,'[data-page=settlements]');await click(p,'[data-bill=p3]');
+  const src=p.locator('.bill-expense[data-edit-expense=second]');
+  await src.focus();await src.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  const old=await p.locator('.modal-body').evaluate(el=>el.scrollTop);assert(old>0);
+  await p.keyboard.press('Enter');await p.waitForSelector('#expense-detail');
+  assert.match(await p.innerText('.detail-by'),/小安（我）/);
+  assert.match(await p.locator('#expense-detail li').first().innerText(),/小晨/);
+  await capture(p,'from-bill');
+  await p.keyboard.press('Escape');await p.waitForSelector('.personal-summary');
+  assert.equal(await p.innerText('#modal-title'),'小晨的账单');assert(await src.evaluate(el=>el===document.activeElement));
+  assert(Math.abs(old-await p.locator('.modal-body').evaluate(el=>el.scrollTop))<2);
+  await capture(p,'bill-restored');
+  assert(await p.locator('.bill-expense>span:last-child strong').evaluateAll(nodes=>nodes.every(n=>{
+    const range=document.createRange();range.selectNodeContents(n);
+    return range.getClientRects().length===1 && n.getBoundingClientRect().right<=innerWidth;
+  })));
+  await leave(p);
+  assert.equal(writes,0);assert.deepEqual(await read(),original);
+  console.log('PASS only paid, actual credit recipient, three beneficiaries, zero share, bill focus and scroll, zero writes');
+  await click(p,'[data-page=overview]');await click(p,'#find-expenses');await p.fill('#expense-query','小安 18.01');
+  const target=p.locator('[data-edit-expense=second]');assert.equal(await p.locator('.expense-row:visible').count(),2);
+  await p.keyboard.press('Enter');assert(await target.evaluate(el=>el===document.activeElement));
+  await p.keyboard.press('Enter');await p.waitForSelector('#expense-detail');
+  assert.equal(await p.locator('.detail-by time').innerText(),'2027-01-01');await capture(p,'search');
+  await p.keyboard.press('Escape');await modalClosed(p);
+  assert.equal(await p.inputValue('#expense-query'),'小安 18.01');assert(await target.evaluate(el=>el===document.activeElement));
+  await editExpense(p,'[data-edit-expense=second]');await p.fill('#expense-title','北坡停车新名称');await save(p);
+  const now=await latest(p,id);assert.equal(writes,1);
+  assert.deepEqual(now.expenses,data.expenses.map(e=>e.id==='second'?{...e,title:'北坡停车新名称'}:e));
+  await inspect(p);
+  const {p:q}=await prepare('many',{...data,me:'p12',currency:'CAD'},320);
+  await open(q,'first');assert.match(await q.innerText('.detail-split'),/我未参与分摊/);await leave(q);
+  await open(q,'pass');
+  assert.equal(await q.locator('#expense-detail li').count(),12);
+  assert.match(await q.locator('#expense-detail li').first().innerText(),/长名字的领队小满（我）/);
+  assert.match(await q.innerText('.detail-main>strong'),/CA\$1,200\.01/);
+  assert.equal(await q.locator('.detail-note i').count(),0);assert.equal(await q.innerText('.detail-note p'),pass.note);
+  await capture(q,'twelve');await q.locator('.detail-note').scrollIntoViewIfNeeded();await capture(q,'note');
+  await leave(q);await q.setViewportSize({width:320,height:540});
+  await q.evaluate(()=>document.documentElement.style.fontSize='200%');
+  await open(q,'big');await capture(q,'big');
+  const money=q.locator('.detail-main>strong');
+  await money.scrollIntoViewIfNeeded();assert.match(await money.innerText(),/CA\$1,000,000\.00/);
+  assert(await money.evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);
+    return el.scrollWidth<=el.clientWidth+1 && range.getClientRects().length===1;
+  }));
+  await capture(q,'big-amount');
+  await leave(q);await inspect(q);
+  console.log('PASS adjacent dates, keyboard, stable ID, old partial split, CAD, twelve people, long names, 200% type');
+});

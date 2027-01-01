@@ -197,3 +197,10 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 ## SKI-011 · 可选分类
 
 `node tests/check-browser.mjs both` 纳入 `categories`。单跑可用 `SNOWSHARE_BROWSER=chrome EVIDENCE=categories/chrome node tests/categories.mjs`，换 webkit 可对照。两名虚构成员验证 $18.01 停车费、只改分类与未保存提示、重开和清除、照片与备注、同额核对和删除撤销、过期编辑、转账与退款、JSON 下载恢复。另有旧账五类图标、占位描述、沿用部分名单、读屏名称与 320/390 像素和桌面截图。仅模拟视口，未覆盖真机。
+
+## SKI-012 · 支出和退款只读详情
+
+- `expense-detail` 验证实际份额、代付与代收、三人余分、旧账零份额、退款原单、同额同名两天的稳定 ID、个人账单原行和焦点、十二人、长姓名、320 和 390 宽度以及 200% 字号金额。
+- `expense-live` 使用真实定时轮询。验证小票按需读取、离开后迟到结果、两端修改与删除、离线后恢复、换号及无写请求。以 `MIXED=1 SNOWSHARE_BROWSER=webkit node tests/expense-live.mjs` 额外核对 Chrome 和 WebKit 共用同一内存库。
+- `preview-revoke` 暂扣进入旅程时首个目录请求，后续目录全部失败，确认失权便清空。另验证原单或小票在返回个人明细后收到 404。`preview-scope` 暂扣原旅程图片 404，确保另一邀请的昵称草稿与新获得的权限不受影响。
+- 原编辑器用例按真实路径先点费用，再点编辑。明确加载旧版 app.js 的混合客户端仍通过原有页面点击进入编辑器。以上四组纳入 `node tests/check-browser.mjs both`，只用虚构资料和隔离内存库。

@@ -31,7 +31,7 @@ await run(async()=>{
       if(mode==='lost'&&writes===1){assert((await r.fetch()).ok());return r.abort();}
       return r.fallback();
     });
-    await editExpense(p,'[data-edit-expense=first]');
+    await editExpense(p,'[data-edit-expense=first]',mode==='old-app');
     if(mode.startsWith('old-sync')){
       await click(p,'[data-delete-expense=first]');
       if(before){await click(p,'#confirm-button');await modalClosed(p);}

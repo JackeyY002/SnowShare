@@ -651,7 +651,7 @@ function expenseDetail(id,from=null,notice='') {
       <div class="detail-main">${category}<h3>${esc(row.title)}</h3>
         <strong>${money(signed(row))}</strong></div>
       <p class="detail-by"><time>${row.date}</time> · ${label(row.payer)}${payer}</p>
-      ${source?`<p class="detail-original">原单 · ${source.date} · ${esc(source.title)} ${money(source.amount)}</p>`:''}
+      ${source?`<p class="detail-original">原单 · ${source.date} · ${esc(source.title)} <span class="whole-amount">${money(source.amount)}</span></p>`:''}
       <div class="detail-split"><h3>${members.length} 人${split}</h3>${mine?`<span>${mine}</span>`:''}</div>
       <ul>${lines}</ul>
       ${row.note.trim()?`<div class="detail-note"><h3>备注</h3><p>${esc(row.note)}</p></div>`:''}
@@ -685,6 +685,7 @@ function expenseDetail(id,from=null,notice='') {
   };
   if (notice) detailNotice(notice);
   if (uncertain || offline) {
+    detail.checking=true;
     detailNotice('暂时无法核对最新账目。');
     refresh();
   }
@@ -696,6 +697,15 @@ function expenseDetail(id,from=null,notice='') {
 function revokedDetail(detail,base,err) {
   if (profile!==detail.owner || viewId!==base.id || trip()!==base) return;
   epoch++;
+  if ($('#modal').open && modalJourney!==base.id) {
+    // The visible dialog belongs to another invitation. Do not dismiss it
+    // or navigate history just because the underlying trip disappeared.
+    discardJourney(base.id);
+    viewId=null;
+    render();
+    notify('原旅程已删除或不再共享');
+    return;
+  }
   showFailure(err);
 }
 
@@ -720,6 +730,9 @@ function reconcileDetail(before,detail) {
     !same(t.members,before.members) || t.currency!==before.currency;
   if (changed || detail.paused) {
     expenseDetail(detail.id,detail.from,changed?'这笔账有更新，请核对最新内容。':'');
+  } else if (detail.checking) {
+    detail.checking=false;
+    $('#edit-warning').hidden=true;
   }
 }
 
@@ -1582,7 +1595,7 @@ function personalBill(id) {
     if (!splitLabels.has(line)) splitLabels.set(line,new Set());
     splitLabels.get(line).add(label);
     lines.push({line,label,parts});
-    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${e.date} · ${esc(receiptName(e.payer))}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
+    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${e.date} · ${esc(receiptName(e.payer))}${e.kind==='refund'?'收退款':'垫付'} <span class="whole-amount">${money(e.amount)}</span>${esc(extra)}</small>
       ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
   for (const {line,label,parts} of lines) {
@@ -2111,12 +2124,15 @@ function migrationModal() {
   });
 }
 
-async function removeJourney(id,completed=false) {
-  const returnToList=completed && reviewingExit===id;
+function discardJourney(id) {
   knownIds.delete(id);
   missed.delete(id);
   state.trips=state.trips.filter(t=>t.id!==id);
   state.active=state.trips.at(-1)?.id || null;
+}
+async function removeJourney(id,completed=false) {
+  const returnToList=completed && reviewingExit===id;
+  discardJourney(id);
   books();
   if (returnToList) await deleteAccount();
 }
@@ -2391,8 +2407,10 @@ function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
   if (!trips.some(t=>t.id===state.active)) state.active=trips.at(-1)?.id || null;
   if (changed || screen!=='ready' || !$('#journeys') && !viewId) render();
   if (detail && intent.detail===detail) {
-    if (uncertain) detailNotice('暂时无法核对这笔记录，请联网后再试。');
-    else reconcileDetail(current,detail);
+    if (uncertain) {
+      detail.checking=true;
+      detailNotice('暂时无法核对这笔记录，请联网后再试。');
+    } else reconcileDetail(current,detail);
   }
 }
 async function refresh() {
