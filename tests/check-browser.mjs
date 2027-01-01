@@ -11,7 +11,8 @@ if (!['chrome','webkit','both'].includes(target) || process.argv.length>3) {
 }
 
 const suite=['drafts','mobile','invite-entry','cloud-browser','flows','files',
-  'sessions','settlement-races','directory','tahoe'];
+  'sessions','settlement-races','directory','tahoe',
+  'arrival','bindings','accessibility','exit','exit-changes','mixed-client'];
 const engines=target==='both' ? ['chrome','webkit'] : [target];
 const failures=[];
 const folder=(BUILD_VERSION.sourceCommit || 'local')+'/browser-'+Date.now();
@@ -24,7 +25,7 @@ for (const engine of engines) {
     console.log('RUN',engine,name);
     const run=spawnSync(process.execPath,['tests/'+name+'.mjs'],{
       env:{...process.env,SNOWSHARE_BROWSER:engine,EVIDENCE:folder+'/'+engine},
-      stdio:'inherit',
+      timeout:240000,stdio:'inherit',
     });
     if (run.error || run.status!==0) failures.push(engine+'/'+name);
     checks++;
