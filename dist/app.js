@@ -31,6 +31,7 @@ let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, i
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
+let refreshQueued=false;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
@@ -945,6 +946,7 @@ function clearSession() {
   visibleCount=pageSize;
   indexReady=false;
   indexedAt=-1;
+  refreshQueued=false;
   uncertain=false;
   viewId=null;
   page='overview';
@@ -1162,7 +1164,10 @@ function adoptDirectory({trips,ids,failed},home) {
   if (changed || screen!=='ready' || !$('#journeys') && !viewId) render();
 }
 async function refresh() {
-  if (screen!=='ready' || loading || saving || document.hidden || offline) return;
+  if (screen!=='ready' || saving || document.hidden || offline) return;
+  // A visibility or reconnect signal after a request starts may reflect a new
+  // login or permission change. Coalesce that burst into one trailing read.
+  if (loading) {refreshQueued=true;return;}
   const token=epoch, focus=viewId;
   loading=true;
   try {
@@ -1177,7 +1182,9 @@ async function refresh() {
   } finally {
     loading=false;
     paintConnection();
-    if (focus!==viewId && screen==='ready') refresh();
+    const again=refreshQueued || focus!==viewId;
+    refreshQueued=false;
+    if (again && screen==='ready') refresh();
   }
 }
 async function loadHome() {
