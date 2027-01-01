@@ -1579,18 +1579,30 @@ function accountModal() {
 }
 const exitPath=t=>!t.sync.owner?'我加入的 · 在「共享」中退出'
   :t.sync.shared?'我创建的 · 先在「邀请」停止共享':'我创建的 · 点旅程名可删除';
+function retryExit(message='页面或网络状态有变化，请重新核对账号和旅程。') {
+  openModal('注销雪伴账号','',`<p data-exit-retry role="alert">${esc(message)}</p>`,
+    '<button class="button primary" data-action="delete-account">重新核对</button>',null);
+}
+
+function invalidateExit() {
+  if ($('#modal[open] :is(#checking-exit,[data-review-book],#empty-review)')) retryExit();
+}
+
 async function deleteAccount() {
-  openModal('注销雪伴账号','','<p role="status">正在核对所有旅程…</p>');
+  if (!profile || document.hidden) return;
+  const start=pageChange;
+  const current=node=>node?.isConnected && $('#modal').open && profile && start===pageChange;
+  openModal('注销雪伴账号','','<p id="checking-exit" role="status">正在核对所有旅程…</p>','',null);
+  const checking=$('#checking-exit');
   let trips;
   try {
     if (offline) throw new Error();
-    trips=await completeList();
+    trips=await liveSnapshot(completeList);
   } catch(err) {
-    if (err.status===401) throw err;
-    openModal('注销雪伴账号','','<p role="alert">未能核对所有旅程，请联网后重试。账号未注销。</p>',
-      '<button class="button primary" data-action="delete-account">重新核对</button>');
-    return;
+    if (err.status===401 || !current(checking)) return;
+    return retryExit('未能核对所有旅程，请联网后重试。账号未注销。');
   }
+  if (!current(checking)) return;
   if (trips.length) {
     const rows=trips.map((t,i)=>{
       const teammates=t.members.filter(m=>m.id!==t.me).slice(0,3).map(m=>m.name);
@@ -1601,12 +1613,18 @@ async function deleteAccount() {
     }).reverse().join('');
     openModal('处理旅程','',`<p>还有 ${trips.length} 趟旅程。请先备份需要的账目，再逐趟打开核对。</p>
       <p class="hint">退出朋友的旅程会保留你的历史分摊。删除自己创建的旅程会移除整本账，无法恢复。</p>${rows}`,
-      '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">稍后处理</button>');
+      '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">稍后处理</button>',null);
     for(const row of document.querySelectorAll('[data-review]'))row.onclick=()=>work(async()=>{
+      if (!current(row) || offline || document.hidden) return;
       const selected=trips[Number(row.dataset.review)];
       let fresh;
-      try {fresh=await readTrip(selected.id);}
-      catch(err) {if (err.status===404) return deleteAccount(); throw err;}
+      try {fresh=await liveSnapshot(()=>readTrip(selected.id));}
+      catch(err) {
+        if (err.status===401 || !current(row)) return;
+        if (err.status===404) return deleteAccount();
+        return retryExit('无法核对这趟旅程，请联网后重试。');
+      }
+      if (!current(row)) return;
       closeModal();
       applyTrip(fresh);
       reviewingExit=fresh.id;
@@ -1616,12 +1634,18 @@ async function deleteAccount() {
   }
   confirmRemoval('注销雪伴账号？','<strong id="empty-review">永久删除雪伴账号和昵称</strong>',
     '不影响 ChatGPT 账号、其他旅程保留的历史分摊或已下载的文件。此操作无法撤销。','确认注销',async()=>{
+      if (!current(confirmation) || offline || document.hidden) return;
       try {await request('account','DELETE',{confirm:true});}
-      catch(err) {if (err.status===409) return deleteAccount();throw err;}
+      catch(err) {
+        if (err.status!==409) throw err;
+        if (current(confirmation)) return deleteAccount();
+        return;
+      }
       clearSession();
       sessionChannel?.postMessage('end');
       notify('雪伴账号已注销');
     });
+  const confirmation=$('#empty-review');
 }
 function clearSession(reopenInvite=false) {
   pageChange++;
@@ -1919,8 +1943,7 @@ function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
   if (reviewing) {
     const rows=document.querySelectorAll('#modal [data-review-book]');
     if (rows.length!==ids.size || [...rows].some(row=>!ids.has(row.dataset.reviewBook))) {
-      openModal('旅程有变化','','<p role="status">可访问的旅程已变化，请重新核对。</p>',
-        '<button class="button primary" data-action="delete-account">重新核对</button>',null);
+      retryExit('可访问的旅程已变化，请重新核对。');
     }
   }
   uncertain=failed.has(viewId);
@@ -2030,6 +2053,10 @@ window.addEventListener('hashchange',()=>{
   }
   else if (screen==='ready') openPendingInvite();
 });
+// Do not leave a stale closure confirmation or another account's trip list
+// on screen while a foreground refresh is still queued behind the old read.
+for(const event of ['pagehide','offline','online']) window.addEventListener(event,invalidateExit);
+document.addEventListener('visibilitychange',invalidateExit);
 for(const event of ['pagehide','offline','online']) window.addEventListener(event,dismissRestore);
 document.addEventListener('visibilitychange',dismissRestore);
 window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
