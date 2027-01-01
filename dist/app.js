@@ -236,7 +236,32 @@ function ledgerHeader(t) {
     </section>`;
 }
 
+// Only disambiguate otherwise identical amount-only rows. A title or a
+// sequence number would not identify which real receipt a friend intended.
+function splitHints(t) {
+  const groups=new Map(),hints=new Map();
+  for (const e of t.expenses) {
+    if(e.title!=='支出' || e.kind==='refund') continue;
+    const key=JSON.stringify([e.date,e.payer,e.amount,Object.keys(e.shares).length]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(e);
+  }
+  for(const rows of groups.values()){
+    if(rows.length<2)continue;
+    const common=t.members.filter(m=>rows.every(e=>Object.hasOwn(e.shares,m.id)));
+    for(const row of rows){
+      const names=t.members.filter(m=>Object.hasOwn(row.shares,m.id));
+      if(names.length===common.length)continue;
+      const side=names.length<=3?names:names.filter(m=>!common.includes(m));
+      const list=side.slice(0,3).map(m=>m.name).join('、');
+      hints.set(row.id,(side.length===names.length?'分摊人 ':'其中有 ')+list+(side.length>3?' 等':''));
+    }
+  }
+  return hints;
+}
+
 function expenses(t) {
+  const hints=splitHints(t);
   const mine = balances(t)[t.me];
   const dateToday = today();
   const rows = [...t.expenses].reverse().sort((a,b)=>b.date.localeCompare(a.date));
@@ -256,7 +281,7 @@ function expenses(t) {
     return `${date}<button class="expense-row" data-edit-expense="${e.id}">
       ${avatar(payer.id)}
       <span class="txn-title"><strong>${named?esc(e.title):summary}</strong>
-        <small>${named?summary+' · ':''}${split}</small></span>
+        <small>${named?summary+' · ':''}${split}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
     </button>`;
   }).join('');
@@ -349,7 +374,7 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
 function dismissModal() {
   if (!canDiscard()) return;
   if (returnToEditor && !intent.pending) {
-    const restore=returnToEditor;
+    const {restore}=returnToEditor;
     returnToEditor=null;
     restore();
     return;
@@ -366,7 +391,7 @@ $('#modal').addEventListener('input',event=>{
   if (event.target.closest('#expense-form, #transfer-amount, #paid-by, #paid-to, #trip-form')) edited=true;
 });
 window.addEventListener('beforeunload',event=>{
-  if (!edited && !intent.pending) return;
+  if (!edited && !returnToEditor?.dirty && !intent.pending) return;
   event.preventDefault();
   event.returnValue=true;
 });
@@ -377,6 +402,7 @@ function expenseModal(id) {
   expenseDraft=entries.openEntry({
     t, existing, openModal, esc, avatar, money, today:recordedDay,
     async onSave(expense) {
+      const checking=!!intent.pending;
       await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
         if(index<0) current.expenses.push(expense);
@@ -384,6 +410,19 @@ function expenseModal(id) {
       });
       closeModal();
       if (!existing) setPage('overview');
+      if (checking) {
+        const button=$('.expense-row[data-edit-expense="'+CSS.escape(expense.id)+'"]');
+        if(!button) {
+          notify('已核对，这笔支出已不存在。没有重新记入。');
+          return;
+        }
+        button.dataset.reconciled='true';
+        const tag=document.createElement('small');
+        tag.textContent='刚核对';
+        tag.className='receipt-tag';
+        button.querySelector('.txn-title').prepend(tag);
+        button.scrollIntoView({block:'nearest'});
+      }
     },
   });
 }
@@ -686,14 +725,14 @@ function deleteExpense(id) {
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(person(item.payer).name)}${verb} ${money(item.amount)}</span>`,
     '将删除已保存的记录。'+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
     ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
-  returnToEditor=()=>{
+  returnToEditor={dirty,restore(){
     modal.replaceChildren(...nodes);
     intent=originalIntent;
     edited=dirty;
     for (const [element,top] of positions) if (element) element.scrollTop=top;
     $('[data-delete-expense]').focus({preventScroll:true});
     refresh();
-  };
+  }};
 }
 
 function confirmSettlement(index) {
@@ -792,8 +831,9 @@ function personalBill(id) {
   const figures=simple && (!info.paid || !info.owed) ? '' : [['净垫付',info.paid],['应摊',info.owed],['已转出',info.sent],['已收到',info.received]]
     .filter(([,n])=>n!==0).map(([text,n])=>text+' '+money(n)).join(' · ');
   const one=pay.length===1 ? pay[0] : null;
-  const counterpart=one ? (one.from===id ? '收款人 ' + person(one.to).name : '付款人 ' + person(one.from).name) : '';
-  const statement=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(figures?[figures]:[]),''];
+  const counterpart=one ? (one.from===id ? '建议付给 ' + person(one.to).name : '由 '+person(one.from).name+' 支付') : '';
+  const guidance=info.net<0?'按全团余额合并结算，收款人可能与垫付人不同。已转过账请先核对，别重复付款。':'';
+  const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(guidance?[guidance]:[]),...(figures?[figures]:[]),''];
   const detail=activity.map(e=>{
     const share=signed(e,e.shares[id] || 0), paid=e.payer===id?signed(e):0;
     const parts=(e.mode==='items'?e.items:[]).filter(line=>line.people.includes(id)).map(line=>{
@@ -803,7 +843,8 @@ function personalBill(id) {
     const diff=share-signed(e,parts.reduce((sum,row)=>sum+row.n,0));
     if(parts.length && diff) parts.push({label:'税费、小费和优惠分摊 '+money(diff)});
     const extra=e.mode==='weights' && e.shares[id]!=null?' · '+e.values[id]+' 份':'';
-    const payer=paid?' · '+(paid<0?'已收退款 ':'已垫 ')+money(Math.abs(paid)):'';
+    const payer=paid?' · '+(paid<0?'已收退款 ':'已垫 ')+money(Math.abs(paid)):
+      ' · '+person(e.payer).name+(e.kind==='refund'?'收退款':'垫付');
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
     const split=!Object.hasOwn(e.shares,id) ? '仅垫付' : e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
     statement.push(desc+' · 应摊 '+money(share)+payer+extra, ...parts.map(part=>'  '+part.label));
@@ -814,9 +855,9 @@ function personalBill(id) {
   const records=transfers.map(p=>p.date+' '+payment(p));
   if(records.length) statement.push('','已转账',...records);
   if(pay.length>1) statement.push('','待结算',...pay.map(payment));
-  statement.push('','截至 '+new Date().toLocaleString('zh-CN'));
   openModal(esc(m.name)+'的账单',esc(t.name)+' · '+esc(t.currency),
     `<div class="personal-summary"><strong>${result}</strong>${one?`<p>${esc(counterpart)}</p>`:pay.map(p=>`<p>${esc(payment(p))}</p>`).join('')}
+      ${guidance?`<p class="bill-totals">${esc(guidance)}</p>`:''}
       ${figures?`<p class="bill-totals">${esc(figures)}</p>`:''}
       ${t.sync?`<small data-sync-state>${cloudStatus()}</small>`:''}</div>
     <h3 class="bill-title">费用明细 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
@@ -824,8 +865,9 @@ function personalBill(id) {
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
   $('#copy-bill').onclick=()=>work(async()=>{
     if (!await currentForCopy(t)) return;
-    try {await navigator.clipboard.writeText(statement.join('\n'));if(profile && $('#copy-bill'))$('#copy-bill').textContent='已复制';}
-    catch {if(!profile)return;openModal('个人账单','长按文字即可复制',`<div class="field"><textarea readonly id="personal-copy" rows="12">${esc(statement.join('\n'))}</textarea></div>`);$('#personal-copy').select();}
+    const text=[...statement,'','截至 '+new Date().toLocaleString('zh-CN')].join('\n');
+    try {await navigator.clipboard.writeText(text);if(profile && $('#copy-bill'))$('#copy-bill').textContent='已复制';}
+    catch {if(!profile)return;openModal('个人账单','长按文字即可复制',`<div class="field"><textarea readonly id="personal-copy" rows="12">${esc(text)}</textarea></div>`);$('#personal-copy').select();}
   });
 }
 
