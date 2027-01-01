@@ -111,7 +111,7 @@ export function validateState(data) {
   if (!data || data.version !== 1 || !Array.isArray(data.trips) || data.trips.length < 1 || data.trips.length > 100 || !uniqueIDs(data.trips)) fail();
   if (!data.trips.some(t => t.id === data.active)) fail();
   for (const t of data.trips) {
-    if (!str(t.name) || !str(t.location) || !Object.hasOwn(CURRENCIES, t.currency) || !validDate(t.start) || !validDate(t.end) || t.end < t.start) fail();
+    if (!str(t.name) || !str(t.location) || typeof t.currency !== 'string' || !Object.hasOwn(CURRENCIES, t.currency) || !validDate(t.start) || !validDate(t.end) || t.end < t.start) fail();
     if (!Array.isArray(t.members) || t.members.length < 1 || t.members.length > 50 || !uniqueIDs(t.members) || t.members.some(m => !str(m.name, 24))) fail();
     const ids = new Set(t.members.map(m => m.id));
     if (!ids.has(t.me) || new Set(t.members.map(m => m.name)).size !== t.members.length) fail();
@@ -125,6 +125,8 @@ export function validateState(data) {
     for (const e of t.expenses) {
       if (!str(e.title) || !validDate(e.date) || typeof e.category !== 'string' || !Object.hasOwn(CATEGORIES, e.category) || !ids.has(e.payer) || !centsOK(e.amount) || typeof e.mode !== 'string' || !Object.hasOwn(splitNames, e.mode) || typeof e.note !== 'string' || e.note.length > 500) fail();
       if (e.kind !== undefined && !['expense','refund'].includes(e.kind)) fail();
+      if (e.mode === 'weights' && (!e.values || typeof e.values !== 'object' || Array.isArray(e.values) ||
+        Object.values(e.values).some(value=>!['string','number'].includes(typeof value)))) fail();
       if (!e.shares || typeof e.shares !== 'object' || Array.isArray(e.shares) || !Object.keys(e.shares).length) fail();
       if (Object.entries(e.shares).some(([id, n]) => !ids.has(id) || !Number.isSafeInteger(n) || n < 0) || Object.values(e.shares).reduce((s, n) => s + n, 0) !== e.amount) fail();
       if (e.mode === 'items') {

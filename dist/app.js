@@ -54,9 +54,16 @@ let page = 'overview', filter = 'all', query = '', expenseDraft = null, toastTim
 const trip = () => state.trips.find(t => t.id === state.active) || state.trips[0];
 const person = id => trip().members.find(m => m.id === id);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const money = (cents, currency = trip().currency) => new Intl.NumberFormat('zh-CN', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
+const formats = new Map();
+function money(cents, currency = trip().currency) {
+  if(!formats.has(currency)) formats.set(currency,new Intl.NumberFormat(currency==='USD'?'en-US':'zh-CN',{
+    style:'currency', currency, minimumFractionDigits:2, maximumFractionDigits:2,
+  }));
+  return formats.get(currency).format(cents / 100);
+}
 const shortDate = date => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
-const dateRange = t => `${t.start.replaceAll('-', '.')} – ${t.end.slice(5).replaceAll('-', '.')}`;
+const dateRange = t => t.start.replaceAll('-', '.') + (t.start===t.end ? '' : ' – ' +
+  t.end.slice(t.start.slice(0,4)===t.end.slice(0,4)?5:0).replaceAll('-', '.'));
 function avatar(id, t = trip()) {
   const i = t.members.findIndex(m => m.id === id), m = t.members[i], [bg, fg] = avatarColors[Math.max(0, i) % avatarColors.length];
   return `<span class="avatar" style="--avatar-bg:${bg};--avatar-fg:${fg}" aria-hidden="true">${esc(m?.name.slice(0, 1) || '?')}</span>`;
@@ -113,16 +120,16 @@ function hero() {
 function stats() {
   const t=trip(), b=balances(t)[t.me];
   const cards=[
-    ['行程净支出',total(t),'wallet',t.expenses.length+' 笔 · 含退款'],
+    ['行程净支出',total(t),'wallet',t.expenses.length+' 笔 · '+t.currency],
     ['我的分摊',b.owed,'users',person(t.me).name+' · 个人明细'],
-    ['我净垫付',b.paid,'receipt','垫付减去收到的退款'],
+    ['我的净垫付',b.paid,'receipt','垫付减去收到的退款'],
     [b.net>0?'我待收回':b.net<0?'我待支付':'我已结清',Math.abs(b.net),'exchange','已扣除转账记录'],
   ];
   return `<section class="stats" aria-label="费用汇总">${cards.map(([title,amount,ic,note],i)=>
     `<button class="stat" ${i===0?'data-page="expenses"':i===3?'data-page="settlements"':'data-bill="'+t.me+'"'}><span class="stat-top">${title}<span class="stat-icon">${icon(ic)}</span></span><span class="stat-value ${i===3?'green':''}">${money(amount)}</span><span class="stat-note">${esc(note)}</span></button>`).join('')}</section>`;
 }
 function shortcuts() {
-  const items=[['lodging','bed','逐晚房费'],['rides','car','去返程车费'],['meal','coffee','分餐单'],['refund','exchange','记退款'],['groups','users','常用名单']];
+  const items=[['lodging','bed','逐晚房费'],['rides','car','往返车费'],['meal','coffee','按菜分账'],['refund','exchange','记退款'],['groups','users','常用名单']];
   return `<nav class="ski-actions" aria-label="快捷记账">${items.map(([action,ic,label])=>
     `<button data-action="${action}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>`;
 }
@@ -153,7 +160,7 @@ function settlements() {
 }
 function members() {
   const t=trip(), all=balances(t);
-  return `<p class="section-intro">${t.members.length} 位雪友 · 费用只分给实际参与的成员</p><div class="member-grid">${t.members.map(m=>{const b=all[m.id];return `<article class="member-card"><div class="member-card-top">${avatar(m.id)}<div><h3>${esc(m.name)}</h3><p>${m.id === t.me ? '这是我 · 当前身份' : '一起上山的搭子'}</p></div></div><div class="member-card-stats"><div><span>已垫付</span><strong>${money(b.paid)}</strong></div><div><span>实际应分摊</span><strong>${money(b.owed)}</strong></div></div><div class="member-card-bottom"><span>${b.net > 0 ? '待收回' : b.net < 0 ? '待支付' : '已结清'}</span><strong class="${b.net < 0 ? 'negative' : ''}">${money(Math.abs(b.net))}</strong></div><button class="text-button personal-action" data-bill="${m.id}">查看个人账单</button></article>`;}).join('')}</div>`;
+  return `<p class="section-intro">${t.members.length} 位雪友 · 费用只分给实际参与的成员</p><div class="member-grid">${t.members.map(m=>{const b=all[m.id];return `<article class="member-card"><div class="member-card-top">${avatar(m.id)}<div><h3>${esc(m.name)}</h3><p>${m.id === t.me ? '这是我 · 当前身份' : '一起上山的搭子'}</p></div></div><div class="member-card-stats"><div><span>净垫付</span><strong>${money(b.paid)}</strong></div><div><span>实际应分摊</span><strong>${money(b.owed)}</strong></div></div><div class="member-card-bottom"><span>${b.net > 0 ? '待收回' : b.net < 0 ? '待支付' : '已结清'}</span><strong class="${b.net < 0 ? 'negative' : ''}">${money(Math.abs(b.net))}</strong></div><button class="text-button personal-action" data-bill="${m.id}">查看个人账单</button></article>`;}).join('')}</div>`;
 }
 function trips() {
   return `<div class="trip-grid">${state.trips.map(t => `<article class="trip-card"><div class="trip-card-top">${icon('mountain')}<span class="demo-tag">${t.demo ? '示例行程' : `${t.members.length} 位雪友`}</span><h3>${esc(t.name)}</h3><p>${esc(t.location)} · ${dateRange(t)}</p></div><div class="trip-card-body"><span>${t.expenses.length} 笔支出 · ${t.members.length} 人同行<strong>${money(total(t),t.currency)}</strong></span><button class="button small" data-trip="${t.id}">打开账本</button></div></article>`).join('')}<button class="add-trip-card" data-action="new-trip">${icon('plus')}<strong>下一站，去哪里滑？</strong><span>创建新的滑雪行程</span></button></div>`;
@@ -371,7 +378,7 @@ function personalBill(id) {
 function helpModal() {
   openModal('雪伴使用指南','',`<div class="help-content">
     <h3>1. 邀请朋友一起记</h3><p>创建行程并填写同行昵称，第一位是你。点「邀请雪友」开启共享，再将链接发到群里。其他人打开链接，选好自己的昵称即可。每个浏览器的身份独立。持链接者可编辑账本，请勿公开转发。</p>
-    <h3>2. 每一晚、每一程单独算</h3><p>点「逐晚房费」或「去返程车费」，为每行输入金额、点选参与人。可以用「常用名单」保存不同车次和房间。若整单按人晚比例分，选「按份数」。</p>
+    <h3>2. 每一晚、每一程单独算</h3><p>点「逐晚房费」或「往返车费」，为每行输入金额、点选参与人。可以用「常用名单」保存不同车次和房间。若整单按人晚比例分，选「按份数」。</p>
     <h3>3. 先对账，再转账</h3><p>点雪友姓名查看个人明细。分摊按整数分计算，余数较大者先分到尾分。自行完成转账后记录实付金额，支持部分转账、补记和撤销。商家退钱请选「记退款」，选择收到款项的人和享受退款的人。</p>
     <h3>4. 雪场信号不好时</h3><p>先在有网时打开行程。断网后可以本机记账，恢复网络后在打开的页面中自动同步。遇到冲突可保留两份核对。结算前请各自确认已同步。</p>
     <h3>5. 备份和隐私</h3><p>本机行程不会自动上传。关闭共享后，大家已保存的本机副本仍会保留。JSON 可备份账目，不能恢复邀请或管理权限。清除浏览器数据前请备份。一本账只用一种币种。</p>
