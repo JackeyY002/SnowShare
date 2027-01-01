@@ -49,10 +49,24 @@ await run(async()=>{
   assert.equal(await friend.inputValue('#my-identity'),before.members[2].id);
   await close(friend);
   await choose(friend,'Alex');
+  let lost=0;
+  await friend.route('**/api/books/*',r=>{
+    if(r.request().method()!=='PATCH')return r.fallback();
+    lost++;return r.abort();
+  });
+  await click(friend,'#confirm-binding');
+  await friend.waitForSelector('#my-identity');
+  assert.equal(lost,1);
+  assert.equal(await friend.inputValue('#my-identity'),before.members[2].id);
+  assert.match(await friend.innerText('#form-error'),/未变化/);
+  await friend.unroute('**/api/books/*');
+  await close(friend);
+  await choose(friend,'Alex');
   await loseReply(friend,'identity');
   await friend.waitForSelector('#modal [data-bill]');
   await shot(friend,'switched');
   const after=await latest(lead,id);
+  assert.match(await friend.innerText('#modal-title'),/Alex/);
   assert.deepEqual(sharedData(after),sharedData(before));
   assert.equal(after.sync.revision,before.sync.revision+1);
   await click(other,'.save-expense');await other.waitForSelector('#form-error.visible');
@@ -75,6 +89,7 @@ await run(async()=>{
   await expense(peer,'12','独立支出',null);
   await latest(lead,id);
   const oldPanel=await device('lead',430);
+  await oldPanel.addInitScript(()=>Object.defineProperty(navigator,'share',{value:async()=>{window.shared=true;}}));
   await oldPanel.goto(url);await oldPanel.waitForSelector('.journey');
   await latest(oldPanel,id);await action(oldPanel,'share');await oldPanel.waitForSelector('#copy-invite');
   assert.equal(await oldPanel.inputValue('#invite-link'),link);
@@ -97,6 +112,8 @@ await run(async()=>{
   const next=await oldPanel.inputValue('#invite-link');assert(next && next!==link);
   await click(oldPanel,'#copy-invite');
   assert.equal(await oldPanel.evaluate(()=>navigator.clipboard.copy),next);
+  await click(oldPanel,'#native-share');
+  assert.equal(await oldPanel.evaluate(()=>window.shared),true);
   await save(peer);
   const joined=await latest(lead,id);
   assert.equal(joined.expenses.length,2);
@@ -107,6 +124,9 @@ await run(async()=>{
   await friend.getByRole('button',{name:'Alex',exact:true}).click();await friend.waitForSelector('#expenses-region');
   const returned=await latest(friend,id);
   assert.deepEqual(sharedData(returned),sharedData(joined));assert.equal(returned.me,fixed.members[1].id);
+  await expense(friend,'12','',null);
+  assert.equal(await friend.inputValue('#expense-payer'),fixed.members[1].id);
+  friend.once('dialog',d=>d.accept());await close(friend);
   await inspect(friend);await inspect(lead);await inspect(peer);
   console.log('PASS selective withdrawal, old editor denied, stale link not copied, peer saved once and rejoin preserves bills');
 });
