@@ -541,7 +541,7 @@ function expenseModal(id,refundOf) {
       if (source && (expense.kind!=='refund' || expense.refundOf!==source.id || expense.id===source.id)) {
         throw new Error('未能核对原单，未记入退款。请刷新旅程。');
       }
-      const checking=!!intent.pending;
+      const checking=!!intent.pending || !!intent.comparison?.priorCount;
       await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
         if(index<0) current.expenses.push(expense);
@@ -929,16 +929,20 @@ function compareRecord(comparison) {
   const {field,row,local}=comparison;
   const transfer=field==='transfers';
   const editor=holdEditor(transfer?'#transfer-amount':'#expense-amount');
-  const heading=transfer?'转账重复了吗？':'是同一笔吗？';
+  const credit=local.kind==='refund';
+  const heading=transfer?'转账重复了吗？':credit?'这笔退款记过了吗？':'是同一笔吗？';
+  const prior=comparison.priorCount;
+  const note=prior?'收款人、退款金额和每人抵扣相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
+    '相同的'+(transfer?'转账双方和金额':'付款人、金额和每人份额')+'。若只有一笔，请保留已有记录。';
   const who=transfer?receiptName(local.from)+' → '+receiptName(local.to):
     receiptName(local.payer)+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
   const label=e=>esc(e.date+(transfer?'':' · '+e.title));
   openModal(heading,'',`<div class="compare-rows">
     <strong>${money(local.amount)} · ${esc(who)}</strong>
-    <p>已有记录　${label(row)}</p><p>这次输入　${label(local)}</p>
-    <small>相同的${transfer?'转账双方和金额':'付款人、金额和每人份额'}。若只有一笔，请保留已有记录。</small>
-    <button id="compare-existing" class="button primary">只留已有一笔</button>
-    <button id="compare-both" class="button">确有两笔，都保留</button>
+    <p>${prior>1?'已有 '+prior+' 笔，最近录入':'已有记录'}　${label(row)}</p><p>这次输入　${label(local)}</p>
+    <small>${note}</small>
+    <button id="compare-existing" class="button primary">${prior?'已记过，不再添加':'只留已有一笔'}</button>
+    <button id="compare-both" class="button">${prior?'另有一笔，保存退款':'确有两笔，都保留'}</button>
     <button class="text-button" data-action="close-modal">返回修改</button>
     </div>`);
   returnToEditor=editor;
