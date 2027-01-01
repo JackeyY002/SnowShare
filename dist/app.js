@@ -658,16 +658,16 @@ function expenseDetail(id,from=null,notice='') {
       ${row.photo?`<button id="detail-photo" class="text-button" aria-controls="detail-image" aria-expanded="false">查看小票</button>
         <img id="detail-image" alt="这笔账的小票" hidden>`:''}
     </div>`,'',t.id,from?'返回个人账单':'返回支出列表');
-  const detail=intent.detail={id,from,viewer:t.me};
+  const detail=intent.detail={id,from,viewer:t.me,owner:profile};
   if (row.photo) wireDetailPhoto(detail,t,row);
   const edit=$('#edit-expense');
   edit.onclick=async()=>{
     if (saving || detail.paused || intent.detail!==detail) return;
     edit.disabled=true;
+    const current=trip();
     try {
       // A delayed edit must never reopen a dismissed detail or turn a
       // deleted expense into a new one. Leave Back available during this read.
-      const current=trip();
       const fresh=await liveSnapshot(()=>readTrip(current.id));
       if (intent.detail!==detail || detail.paused || trip()?.id!==t.id) return;
       if (fresh.sync.revision>trip().sync.revision) {
@@ -677,9 +677,8 @@ function expenseDetail(id,from=null,notice='') {
       }
       if (intent.detail===detail && fresh.sync.revision===trip().sync.revision) expenseModal(id);
     } catch(err) {
-      if (intent.detail!==detail || detail.paused) return;
-      if (err.status===404) epoch++;
-      showFailure(err);
+      if (err.status===404) return revokedDetail(detail,current,err);
+      if (intent.detail===detail && !detail.paused) showFailure(err);
     } finally {
       if (edit.isConnected) edit.disabled=false;
     }
@@ -689,6 +688,15 @@ function expenseDetail(id,from=null,notice='') {
     detailNotice('暂时无法核对最新账目。');
     refresh();
   }
+}
+
+// Closing the detail invalidates its content, not an authoritative denial
+// for the same account and unchanged snapshot. A new membership has a
+// different snapshot even when it restores the same trip and nickname.
+function revokedDetail(detail,base,err) {
+  if (profile!==detail.owner || viewId!==base.id || trip()!==base) return;
+  epoch++;
+  showFailure(err);
 }
 
 function detailNotice(text) {
@@ -740,7 +748,7 @@ function wireDetailPhoto(detail,t,row) {
   button.onclick=async()=>{
     if (detail.paused || intent.detail!==detail) return;
     if (button.getAttribute('aria-expanded')==='true') return detail.hidePhoto();
-    const turn=++generation;
+    const turn=++generation, current=trip();
     button.textContent='取消查看';
     button.setAttribute('aria-expanded','true');
     $('#form-error').classList.remove('visible');
@@ -753,11 +761,8 @@ function wireDetailPhoto(detail,t,row) {
       button.textContent='收起小票';
       img.scrollIntoView({block:'nearest'});
     } catch(err) {
-      if (intent.detail!==detail) return;
-      if (err.status===404) {
-        epoch++;
-        showFailure(err);
-      } else if (turn===generation) {
+      if (err.status===404) return revokedDetail(detail,current,err);
+      if (intent.detail===detail && turn===generation) {
         detail.hidePhoto();
         formError(err);
         if (err.status===410) refresh();
@@ -843,8 +848,8 @@ function enterJourney(id,replace=false) {
   state.active=viewId=id;
   uncertain=missed.has(id);
   setPage('overview');
-  refresh();
   pageChange++;
+  refresh();
   checkFirstEntries();
 }
 
