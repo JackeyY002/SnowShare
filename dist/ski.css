@@ -234,3 +234,21 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .auth .brand {display:flex;margin-bottom:12px}
   .auth .welcome-body {padding-block:18px}
 }
+
+.settlement-summary {
+  display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap;
+  margin:2px 0 8px;padding:12px 14px;border-radius:14px;
+  background:var(--blue-soft);font-size:.875rem;color:var(--navy);
+}
+.settlement-summary strong {font-size:1rem;font-weight:620}
+.journey-detail,.migration-list {overflow-wrap:anywhere}
+.icon-button,.button.invite,.payment .pill,.text-button,.totals button,
+.people-heading .text-button,.delete-button,footer button {min-height:44px}
+.icon-button,.text-button,.totals button {min-width:44px}
+#add-name {min-height:44px;width:44px}
+:focus-visible {scroll-margin-block:16px}
+@media (max-width:600px) {
+  html {scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  .payment .pill {flex-shrink:0}
+  .person-name,.parties b,.value,.payment .txn-title {min-width:0;overflow-wrap:anywhere}
+}
