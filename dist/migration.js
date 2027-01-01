@@ -1,7 +1,8 @@
 import { createTrip, request } from './sync.js';
 import { sharedData, same } from './shared.js';
 import { legacySnapshot } from './storage.js';
-import { demoState } from './ledger.js';
+import * as ledger from './ledger.js';
+const {demoState,MAX_TRIP_BYTES}=ledger;
 
 // Stable per-account copy IDs allow retrying an interrupted migration. Never
 // overwrite a previous import if it has since been edited in the cloud.
@@ -65,6 +66,8 @@ export async function restoreBackup(account, backup, accepted) {
   for (const [i,t] of backup.trips.entries()) {
     const data=sharedData(t);
     const trip={...data,name:data.name.slice(0,76)+'（导入）'};
+    // A valid backup must still fit when its title is already at capacity.
+    if (new TextEncoder().encode(JSON.stringify(trip)).byteLength>MAX_TRIP_BYTES) trip.name=data.name;
     try {
       const stored=await verifiedCopy(account,['file',t.id,t.name],trip,t.me);
       accepted(stored);

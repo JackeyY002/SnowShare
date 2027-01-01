@@ -1,7 +1,8 @@
-import { validateState } from '../../dist/ledger.js';
+import { validateState, MAX_TRIP_BYTES } from '../../dist/ledger.js';
 import { sharedData, nicknameKey, same } from '../../dist/shared.js';
 
-const maxSize = 512 * 1024;
+// Book writes need room for the ID, revision or write receipt outside the trip.
+const maxEnvelopeBytes = 128;
 const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const utf8 = new TextEncoder();
 async function digest(value) {
@@ -19,9 +20,10 @@ const validName = name => typeof name === 'string' && name.trim() && name.length
 const full = () => error(422, '账号最多可加入 100 趟旅程。');
 const changed = result => result.meta.changes === 1;
 
-async function requestData(request) {
+async function requestData(request,bookWrite) {
+  const limit=MAX_TRIP_BYTES+(bookWrite?maxEnvelopeBytes:0);
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json' ||
-      !request.body || Number(request.headers.get('content-length')) > maxSize) return null;
+      !request.body || Number(request.headers.get('content-length')) > limit) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let size = 0, text = '';
@@ -29,10 +31,15 @@ async function requestData(request) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > maxSize) { await reader.cancel(); return null; }
+    if (size > limit) { await reader.cancel(); return null; }
     text += decoder.decode(value, { stream: true });
   }
-  try { return JSON.parse(text + decoder.decode()); } catch { return null; }
+  try {
+    const data=JSON.parse(text+decoder.decode());
+    if (bookWrite && data?.trip && (utf8.encode(JSON.stringify(data.trip)).length>MAX_TRIP_BYTES ||
+        utf8.encode(JSON.stringify(sharedData(data.trip))).length>MAX_TRIP_BYTES)) return null;
+    return data;
+  } catch { return null; }
 }
 
 function verified(trip, id, me, old) {
@@ -79,8 +86,9 @@ export async function handleApi(request, db) {
     return reply({account, nickname:profile?.nickname || null});
   }
   if (headers.get('x-snowshare-account') !== account) return error(401,'登录账号已变化，请重新打开雪伴。');
-  const input = method === 'GET' ? {} : await requestData(request);
-  if (!input || typeof input !== 'object') return error(400,'请核对提交格式，每趟旅程上限为 512 KB。');
+  const bookWrite=['POST','PUT'].includes(method) && url.pathname.startsWith('/api/books/');
+  const input = method === 'GET' ? {} : await requestData(request,bookWrite);
+  if (!input || typeof input !== 'object') return error(400,'请核对提交格式，每趟旅程正文上限为 512 KiB。');
   if (url.pathname === '/api/account' && ['POST','PATCH'].includes(method)) {
     if (!validName(input.nickname)) return error(422,'昵称需要 1–24 个字符。');
     const name = input.nickname.trim();
@@ -157,7 +165,7 @@ export async function handleApi(request, db) {
     }
     if (!data.members.some(m=>m.id===member) || claimed.includes(member)) return stale();
     if (!verified(data,id,member,JSON.parse(entry.body))) return invalidTrip();
-    if (utf8.encode(JSON.stringify(data)).length > maxSize - 256) return error(422,'旅程已达到容量上限。');
+    if (utf8.encode(JSON.stringify(data)).length > MAX_TRIP_BYTES) return error(422,'旅程已达到容量上限。');
     const [linked,advanced] = await db.batch([
       query('INSERT OR IGNORE INTO journey_access(journey,account,member) SELECT id,?,? FROM journeys WHERE id=? AND revision=? AND invite=? AND '+quota,
         account,member,id,entry.revision,entry.invite,account),

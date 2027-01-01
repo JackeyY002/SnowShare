@@ -8,6 +8,7 @@ export const CATEGORIES = {
 };
 export const CURRENCIES = { CNY: '人民币 CNY', USD: '美元 USD', CAD: '加元 CAD', EUR: '欧元 EUR' };
 export const MAX_AMOUNT = 100_000_000;
+export const MAX_TRIP_BYTES = 512 * 1024;
 export const uid = () => globalThis.crypto.randomUUID();
 export function toCents(value, limit = MAX_AMOUNT) {
   // Some mobile decimal keyboards only offer a comma. Reject grouping separators.
