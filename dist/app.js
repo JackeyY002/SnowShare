@@ -812,20 +812,23 @@ function tripModal(edit=false) {
      <button class="button primary" type="submit" form="rename-trip-form">保存</button>`);
   $('#trip-name').select();
 }
+function canRemoveMember(t,id) {
+  return id!==t.me && !t.sync.claimed.includes(id)
+    && !t.expenses.some(e=>e.payer===id || Object.hasOwn(e.shares,id))
+    && !t.transfers.some(p=>p.from===id || p.to===id)
+    && !t.groups?.some(g=>g.people.includes(id));
+}
 function manageMembers() {
   const t=trip();
   const rows=t.members.map(m=>{
     const claimed=t.sync.claimed.includes(m.id);
     const mayRevoke=t.sync.owner && t.sync.canRevoke && t.sync.shared && claimed && m.id!==t.me;
-    const used=claimed || t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
-      || t.transfers.some(p=>p.from===m.id || p.to===m.id)
-      || t.groups?.some(g=>g.people.includes(m.id));
     return `<div class="member-row">${avatar(m.id)}
       <span class="person-name">${esc(m.name)}${m.id===t.me?'（我）':''}
         ${t.sync.shared && m.id!==t.me?`<small>${claimed?'已认领':'未认领'}</small>`:''}</span>
       ${mayRevoke?`<button class="text-button reclaim" data-revoke="${m.id}" aria-label="收回认领${esc(m.name)}的账号的访问">收回访问</button>`:''}
       <button class="icon-button" data-rename-member="${m.id}" aria-label="修改${esc(m.name)}的名字">${icon('edit')}</button>
-      ${!used&&m.id!==t.me?`<button class="icon-button" data-remove-member="${m.id}" aria-label="移除${esc(m.name)}">${icon('close')}</button>`:''}
+      ${canRemoveMember(t,m.id)?`<button class="icon-button" data-remove-member="${m.id}" aria-label="移除${esc(m.name)}">${icon('close')}</button>`:''}
     </div>`;
   }).join('');
   openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
@@ -842,13 +845,13 @@ function manageMembers() {
 // Changing an account binding never edits the traveler's expenses. A lost
 // reply must not let a second click target whoever claimed the name next.
 function confirmBinding(member,action) {
-  const t=trip(), who=esc(person(member).name), was=esc(person(t.me).name);
+  const t=trip(), who=esc(person(member).name), was=person(t.me).name;
   const revoke=action==='revoke';
   const title=revoke?'收回访问？':'切换身份？';
   const detail=revoke
     ? `<p>当前认领「<strong>${who}</strong>」的账号将退出这趟旅程。名字和账目保留，其他人继续记账。</p>
        <p class="hint">原邀请会失效。需要加入的人请用新邀请，刚退出的人拿到新邀请也能再加入。</p>`
-    : `<p>${was} → <strong>${who}</strong>，旧账不变。</p>
+    : `<p>${esc(was)} → <strong>${who}</strong>，旧账不变。</p>
        <p class="hint">以后默认以新名字记账。旧账的付款人、分摊和转账请逐笔核对。</p>`;
   openModal(title,esc(t.name),detail,
     `<button class="button" data-action="manage-members">取消</button>
@@ -907,9 +910,13 @@ function confirmBinding(member,action) {
       $('.modal-body').prepend(status);
     } else {
       const old=fresh.members.find(m=>m.id===t.me);
+      const unused=old && old.name===was && canRemoveMember(fresh,old.id);
       openModal('你现在是 '+esc(current.name),esc(t.name),
-        `<p>旧账保持原样。若记错付款人或分摊人，请打开那笔支出修改。</p>
-        ${old?`<button class="text-button" data-bill="${old.id}">查看${esc(old.name)}的账单</button>`:''}`,
+        `<p>旧账不变。${old?`「${esc(old.name)}」仍参与全员平分。`:''}</p>
+        ${unused?`<p class="hint">若是多加的名字，可在成员名单里点 × 移除。</p>
+          <button class="text-button" data-action="manage-members">管理成员</button>`
+          :old?`<p class="hint">记错付款人或分摊人时，请打开那笔支出修改。</p>
+          <button class="text-button" data-bill="${old.id}">查看${esc(old.name)}的账单</button>`:''}`,
         '<button class="button primary" data-action="close-modal">完成</button>');
     }
   }
@@ -1416,7 +1423,12 @@ document.addEventListener('click',event=>{
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
     else if(el.dataset.undoTransfer) undoTransfer(el.dataset.undoTransfer);
     else if(el.dataset.deleteExpense) deleteExpense(el.dataset.deleteExpense);
-    else if(el.dataset.removeMember){const id=el.dataset.removeMember;confirmModal('移除成员',`确定从此账本移除 ${esc(person(id).name)} 吗？`,async()=>{await updateTrip(t=>t.members=t.members.filter(m=>m.id!==id));notify('成员已移除');});}
+    else if(el.dataset.removeMember) {
+      const id=el.dataset.removeMember;
+      confirmRemoval('移除成员？',esc(person(id).name),'之后全员平分不再包含这个名字。','确认移除',async()=>{
+        if (await updateTrip(t=>t.members=t.members.filter(m=>m.id!==id))) notify('成员已移除');
+      });
+    }
     else if(el.dataset.renameMember) renameMember(el.dataset.renameMember);
   } catch(error){if($('#modal').open)formError(error);else notify(error.message);}
 });
