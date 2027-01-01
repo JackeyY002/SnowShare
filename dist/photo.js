@@ -48,7 +48,7 @@ export const extrasMarkup=`
     <button type="button" id="photo-preview" aria-expanded="false" hidden><img alt="小票预览"><span>展开小票</span></button>
   </details>`;
 
-export function attachExtras(form,existing,read) {
+export function attachExtras(form,existing,read,onLost) {
   const find=id=>form.querySelector('#'+id);
   const details=form.querySelector('.entry-extras'),note=find('expense-note');
   const view=find('view-photo'),choose=find('choose-photo'),take=find('take-photo');
@@ -67,7 +67,7 @@ export function attachExtras(form,existing,read) {
     choose.textContent=photo?'换照片':'选照片';
     if (!read) choose.disabled=take.disabled=true;
     status.classList.toggle('photo-failed',!!failure);
-    status.textContent=failure || (!read?'页面已更新，请刷新后添加小票。':
+    status.textContent=failure || (note.readOnly && (blob || original!==photo)?'请先核对这笔账的小票保存结果。':!read?'页面已更新，请刷新后添加小票。':
       busy?'正在处理照片…':blob?'已选照片，点保存才会上传。':
       original&&!photo?'保存后将移除原小票。':!photo?'选取后可预览，点保存才会上传。':'');
   }
@@ -125,6 +125,7 @@ export function attachExtras(form,existing,read) {
       preview.scrollIntoView({block:'nearest'});
     } catch(err) {
       if (turn!==generation || !details.isConnected) return;
+      if (err.status===404 && onLost) { onLost(err);return; }
       failedPick=!!file;
       failure=err.status===404?'已无权查看这张小票。':err.message || '照片处理失败，请重新选择。';
     } finally {
@@ -157,7 +158,7 @@ export function attachExtras(form,existing,read) {
   };
   details.ontoggle=()=>{ if (!details.open) hide(); };
   labels();
-  return {hide,collect(row){
+  return {hide,labels,collect(row){
     if (busy) throw Object.assign(new Error('正在处理照片，请稍后再保存。'),{photoRetry:true});
     if (failedPick) {
       details.open=true;

@@ -234,6 +234,7 @@ input#expense-title:focus {box-shadow:inset 0 -2px var(--blue);border-radius:0}
 #recent-rosters span {font-size:.875rem;color:var(--ink)}
 .reuse-title {overflow:hidden;text-overflow:ellipsis}
 .save-count {display:none}
+dialog:has(.entry-extras[open]) .save-expense:only-child .save-count {display:inline}
 @media(max-height:589px) {
   .save-count {display:inline}
 }
