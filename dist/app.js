@@ -564,6 +564,8 @@ function expenseModal(id,refundOf) {
       if (source && (expense.kind!=='refund' || expense.refundOf!==source.id || expense.id===source.id)) {
         throw new Error('未能核对原单，未记入退款。请刷新旅程。');
       }
+      // Older forms do not have the expense labels for a prior comparison.
+      intent.checkProxy=!existing && !source;
       const checking=!!intent.pending || !!intent.comparison?.priorCount;
       await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
@@ -1026,21 +1028,24 @@ function compareRecord(comparison) {
   const credit=local.kind==='refund';
   const heading=transfer?'转账重复了吗？':credit?'这笔退款记过了吗？':'是同一笔吗？';
   const prior=comparison.priorCount;
+  const proxy=prior && !transfer && !credit;
   const differentCents=!transfer && Object.keys(local.shares).some(id=>local.shares[id]!==row.shares[id]);
   const note=prior && credit?
     '收款人和退款金额相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
-    prior?'转账双方和金额相同。请对照实际转账回单，避免重复记账。':
+    prior && transfer?'转账双方和金额相同。请对照实际转账回单，避免重复记账。':
     differentCents?'付款人、金额和平分名单相同，尾分分给了不同的人。请核对是否同一张票。':
+    proxy?'付款人、金额和分摊名单都一样。请核对实际付款次数。':
     '相同的'+(transfer?'转账双方和金额':'付款人、金额和每人份额')+'。若只有一笔，请保留已有记录。';
   const who=transfer?receiptName(local.from)+' → '+receiptName(local.to):
     receiptName(local.payer)+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
   const label=e=>esc(e.date+(transfer?'':' · '+e.title));
   openModal(heading,'',`<div class="compare-rows">
     <strong>${money(local.amount)} · ${esc(who)}</strong>
-    <p>${prior>1?'已有 '+prior+' 笔，最近录入':'已有记录'}　${label(row)}</p><p>这次输入　${label(local)}</p>
+    ${proxy?`<p>${esc(row.date)} 已有 ${prior} 笔相似支出</p>`:
+      `<p>${prior>1?'已有 '+prior+' 笔，最近录入':'已有记录'}　${label(row)}</p><p>这次输入　${label(local)}</p>`}
     <small>${note}</small>
     <button id="compare-existing" class="button primary">${prior?'已记过，不再添加':'只留已有一笔'}</button>
-    <button id="compare-both" class="button">${prior?'另有一笔，保存'+(credit?'退款':'转账'):'确有两笔，都保留'}</button>
+    <button id="compare-both" class="button">${prior?'另有一笔，保存'+(credit?'退款':transfer?'转账':'支出'):'确有两笔，都保留'}</button>
     <button class="text-button" data-action="close-modal">返回修改</button>
     </div>`);
   returnToEditor=editor;
