@@ -175,6 +175,7 @@ export async function handleApi(request, db) {
   const rev = row.revision;
   if (method === 'DELETE') {
     if (!owner) return missing();
+    if (row.invite || claimed.length>1) return error(409,'请先停止共享，再删除这趟旅程。');
     const [,deleted] = await db.batch([
       query('INSERT INTO retired_journeys(id) SELECT id FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev),
       query('DELETE FROM journeys WHERE id=? AND owner=? AND revision=?',id,account,rev)

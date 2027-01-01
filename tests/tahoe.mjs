@@ -173,7 +173,31 @@ async function route(solo) {
   assert.equal(extra.expenses.at(-1).date,'2027-01-03');
   await net(a,afterExtra);
   for(const row of sent.slice(6))await settle(a,row);
-  await all(zero,7,9);
+  const final=await all(zero,7,9);
+  // Review only the effect of the changed row; real transfers stay untouched.
+  const secondNight=final.expenses[2].id;
+  const select='[data-edit-expense="'+secondNight+'"]';
+  await latest(a,id);await click(a,select);
+  await a.fill('#expense-title','次晚房费（改名）');assert(await a.isHidden('#edit-impact'));
+  await a.fill('#expense-amount','660.01');
+  const penny=await a.innerText('#edit-impact');
+  assert(penny.includes('安 −$0.01') && penny.includes('博 +$0.01') && !penny.includes('林'));
+  await a.fill('#expense-amount','666');
+  const effect=await a.innerText('#edit-impact');
+  assert(effect.includes('安、晨、冬、雨、林 各−$1.00') && effect.includes('博 +$5.00'));
+  await shot(a,'edit-paid');await save(a);
+  for (const [p] of viewers) {
+    const updated=await latest(p,id);
+    assert.equal(updated.expenses.length,7);assert.equal(updated.expenses[2].amount,66600);
+    assert.deepEqual(updated.transfers,final.transfers);
+    await net(p,[-100,500,-100,-100,-100,-100]);
+  }
+  await latest(a,id);await click(a,select);await a.fill('#expense-amount','660');
+  await a.fill('#expense-title','次晚房费');await save(a);
+  const restored=await all(zero,7,9);
+  assert.deepEqual(restored.transfers,final.transfers);
+  assert.deepEqual(restored.expenses,final.expenses);
+  console.log('PASS edit after settlement: unchanged title amount, 1c remainder, 66600, reverse to zero, all nine payments unchanged');
   for(const p of [a,c,l,winter])await p.context().close();
   if(!solo)for(const keep of [false,true])await checkDoublePayment(beforePayments,keep);
 }

@@ -340,3 +340,14 @@ test('两位互选后退出、换回和重入，发起人也能改回，旧账�
     assert.equal(actual.me,'p'+(i+1));assert.deepEqual(sharedData(actual),before);
   }
 });
+
+test('共享未关闭时不允许删除，旅程与邀请都保留',async t=>{
+  const {a,b,path,join,invite}=await create(t);
+  const key=await invite(),before=await a(path);
+  await a(path,'DELETE',{revision:2},409);
+  assert.deepEqual(await a(path),before);
+  await b(join,'GET',undefined,200,key);
+  await a(path,'PATCH',{revision:2,action:'stop'});
+  await a(path,'DELETE',{revision:3});
+  await b(join,'GET',undefined,404,key);
+});

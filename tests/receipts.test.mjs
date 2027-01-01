@@ -158,3 +158,24 @@ test('an unrelated roster edit still merges with an independent charge',async t=
   assert.equal(trip.members.at(-1).name,'补名');
   assert.equal(trip.expenses[0].id,expense.id);
 });
+
+for (const drop of ['before','after']) {
+  test('switch identity after '+drop+' delivery, never restore the old draft or a deleted expense',async t=>{
+    const {flags,base,write,expense}=await setup(t);
+    const intent={},draft={...base,expenses:[expense]};
+    flags.drop=drop;
+    await assert.rejects(saveTrip(base,draft,intent));
+    flags.drop='';
+    await request('books/'+base.id,'PATCH',{action:'identity',member:'p2',revision:drop==='before'?1:2});
+    if(drop==='after') {
+      await write(b=>b.expenses=[]);
+      const replies=flags.attempts;
+      const fresh=await saveTrip(base,draft,intent);
+      assert.equal(flags.attempts,replies);assert.equal(fresh.me,'p2');
+      assert.equal(fresh.expenses.length,0);assert(intent.reviewed);
+    } else {
+      await assert.rejects(saveTrip(base,draft,intent),/身份/);
+      assert.equal((await readTrip(base.id)).expenses.length,0);
+    }
+  });
+}

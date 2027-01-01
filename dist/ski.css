@@ -311,3 +311,35 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .identity {flex-wrap:wrap}
   #my-identity {max-width:100%}
 }
+
+.help-topics details {border-bottom:1px solid var(--line)}
+.help-topics summary {min-height:44px;padding-block:12px;cursor:pointer;font-weight:600}
+.help-topics p {line-height:1.65;color:var(--muted);padding-bottom:14px}
+
+.exit-trip {display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.exit-trip>span {min-width:0}
+.exit-path {color:var(--blue);font-weight:600}
+.exit-guide {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;padding:4px 12px;margin:8px 0 16px;background:white;border-radius:12px;font-size:.875rem}
+
+.change-impact {padding:9px 12px;margin-bottom:6px;color:var(--navy);background:var(--blue-soft);border-radius:10px;font-size:.875rem;line-height:1.5;overflow-wrap:anywhere;overflow:auto;max-height:5.9em}
+.member-row .person-name,.modal-head h2,.modal-head p,.modal-body .hint,.modal-body p,.modal-body .text-button {overflow-wrap:anywhere}
+.identity+.hint {margin-top:8px}
+
+.modal-head h2 {max-height:22dvh;overflow:auto}
+.modal-foot {flex-wrap:wrap}
+.modal-foot>.button,.modal-foot>.delete-button {max-width:100%;min-height:46px}
+.modal-foot .logout {display:inline-flex;align-items:center}
+.change-impact:focus-visible,summary:focus-visible,a.text-button:focus-visible {outline:3px solid #174ebd;outline-offset:2px}
+.modal-body :is(select,input:not([type=checkbox])) {min-height:44px}
+@media(max-height:510px) {
+  .modal-head p {max-height:12dvh}
+  .modal-foot {max-height:34dvh;overflow:auto}
+  .modal-body {scroll-padding-block:8px}
+}
+@container (max-width:17em) {
+  .payer-row {flex-wrap:wrap}
+  .payer-row select {max-width:100%}
+  .participant .share-value {max-width:48%}
+  .add-member {flex-wrap:wrap}
+  .add-member input {flex-basis:100%}
+}
