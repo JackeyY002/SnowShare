@@ -713,11 +713,15 @@ function setupNames() {
     input.placeholder=names.length?'继续添加':'输入或粘贴朋友的名字';
     add.disabled=!input.value.trim();
   }
+  function validNames(more) {
+    const issue=namesError([$('#my-name').value.trim(),...names,...more].filter(Boolean));
+    if (issue) {formError(issue);return false;}
+    $('#form-error').classList.remove('visible');
+    return true;
+  }
   function addNames() {
-    const more = splitNamesInput(input.value);
-    if (!more.length) return;
-    const issue = namesError([$('#my-name').value.trim(),...names,...more].filter(Boolean));
-    if (issue) {formError(issue);return;}
+    const more=splitNamesInput(input.value);
+    if (!more.length || !validNames(more)) return;
     names.push(...more);
     edited=true;
     input.value='';
@@ -731,6 +735,7 @@ function setupNames() {
     edited=true;
     draw();
     input.focus();
+    if ($('#form-error.visible') && input.value) validNames(splitNamesInput(input.value));
   };
   add.onclick=addNames;
   input.onkeydown=event=>{
