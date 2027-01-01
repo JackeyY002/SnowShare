@@ -430,3 +430,20 @@ for(const missingSecondRead of [false,true]){
     const fresh=await readTrip(base.id);assert.equal(fresh.sync.revision,130);assert.deepEqual(fresh.expenses,[]);
   });
 }
+
+for(const arrived of [true,false]) {
+  test('at exactly 128 revisions only a positive receipt resolves, delivered='+arrived,async t=>{
+    const {flags,base,write,expense}=await setup(t);
+    const draft={...base,expenses:[expense]},intent={};
+    flags.drop=arrived?'after':'before';
+    await assert.rejects(saveTrip(base,draft,intent),{unknown:true});flags.drop='';
+    for(let i=0;i<128-Number(arrived);i++)await write(t=>{t.expenses=[];t.name='收据 '+i;});
+    const mark=await request('books/'+base.id,'GET',undefined,undefined,intent.writeId);
+    assert.equal(mark.applied,arrived);assert.equal(mark.trip.sync.revision,129);
+    const attempts=flags.attempts;
+    if(arrived)assert.deepEqual((await saveTrip(base,draft,intent)).expenses,[]);
+    else await assert.rejects(saveTrip(base,draft,intent),/无法核对.*未重新提交/);
+    assert.equal(flags.attempts,attempts);
+    const book=await readTrip(base.id);assert.equal(book.sync.revision,129);assert.deepEqual(book.expenses,[]);
+  });
+}

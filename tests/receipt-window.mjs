@@ -49,17 +49,27 @@ function writes(p){
   return sent;
 }
 async function interrupt(p,cents,arr,delivered) {
-  const ids=[];
+  const ids=[],rows=[];
   await p.route('**/api/books/*',async r=>{
     if(r.request().method()!=='PUT')return r.fallback();
     const body=r.request().postDataJSON();ids.push(body.writeId);
+    rows.push(body.trip.expenses.at(-1));
     if (ids.length>1)return r.fallback();
     if(delivered)assert((await r.fetch()).ok());
     return r.abort();
   });
   await expense(p,money(cents),'',null,arr);
   await click(p,'.save-expense');assert.match(await status(p),/核对/);assert.equal(ids.length,1);
-  return ids;
+  return {ids,rows};
+}
+// Read the local receipt marker without closing the page's uncertain form.
+async function receipt(p,id,attempt) {
+  return p.evaluate(async({id,attempt})=>{
+    const {account}=await (await fetch('/api/account')).json();
+    const res=await fetch('/api/books/'+id,{headers:{'X-Snowshare-Account':account,'X-Snowshare-Write':attempt}});
+    const data=await res.json();
+    return [res.status,data.trip.sync.revision,data.applied];
+  },{id,attempt});
 }
 await run(async()=>{
   log('start',minutes,BUILD_VERSION.label,build);
@@ -116,6 +126,7 @@ await run(async()=>{
   const lost=await interrupt(c,1801,[0,2],true),lostAt=elapsed();
   const anchor=await enter(b,id);assert.equal(anchor.expenses.length,3);
   const removed=anchor.expenses[2];assert.equal(removed.amount,1801);assert.equal(removed.payer,members[2]);
+  assert.deepEqual(removed,lost.rows[0]);assert.deepEqual(removed.shares,{[members[0]]:901,[members[2]]:900});
   const notSent=await interrupt(b,1901,[1,2,3],false),retryAt=elapsed();
   await latest(a,id);await remove(a,removed.id);
   verify(await latest(a,id));
@@ -133,12 +144,19 @@ await run(async()=>{
   }
   await at(12);
   assert.equal((await latest(a,id)).sync.revision-anchor.sync.revision,127);
-  await save(b);assert.equal(notSent.length,3);assert.equal(new Set(notSent).size,1);
+  const oldest=await receipt(c,id,lost.ids[0]);
+  assert.deepEqual(oldest,[200,anchor.sync.revision+127,true]);
+  await save(b);assert.equal(notSent.ids.length,3);assert.equal(new Set(notSent.ids).size,1);
+  assert.deepEqual(notSent.rows,[notSent.rows[0],notSent.rows[0],notSent.rows[0]]);
   append(1901,1,[1,2,3]);const boundary=await latest(a,id);verify(boundary);
   assert.equal(boundary.sync.revision,anchor.sync.revision+128);
+  assert.deepEqual(boundary.expenses.at(-1),notSent.rows[0]);
+  const expired=await receipt(c,id,lost.ids[0]);
+  assert.deepEqual(expired,[200,anchor.sync.revision+128,false]);
+  log('exact boundary, initial request date and ID verified',oldest,expired);
   log('undelivered retry at 127, one accepted row, held ms',elapsed()-retryAt);
   await click(c,'.save-expense');assert.match(await status(c),/无法核对.*未重新提交/);
-  assert.equal(lost.length,1);assert.equal(await c.inputValue('#expense-amount'),'18.01');
+  assert.equal(lost.ids.length,1);assert.equal(await c.inputValue('#expense-amount'),'18.01');
   await shot(c,'expired');log('lost acknowledgement after deletion, no replay, held ms',elapsed()-lostAt);
   await at(13);
   await click(stale,'#confirm-button');assert.match(await status(stale),/核对/);
@@ -157,6 +175,8 @@ await run(async()=>{
   for(const p of [a,b,fresh]){
     const t=await latest(p,id),state=verify(t);
     assert.equal(state.sum,30541);assert.equal(t.sync.revision,anchor.sync.revision+130);
+    assert.deepEqual(state.net,[19596,-5747,-8031,-5818]);
+    assert.equal(await p.innerText('.totals span strong'),'$305.41');
     assert(!t.expenses.some(e=>e.id===removed.id));
     await net(p,state.net);
   }
