@@ -16,7 +16,8 @@ await run(async()=>{
   await b.goto(link);await register(b,'阿泽');await b.getByRole('button',{name:'阿泽',exact:true}).click();
   await b.waitForSelector('#expenses-region');await latest(a,id);
   await expense(a,'18.01','',1,[0,1,3]);
-  await click(a,'.quick-titles button');assert.equal(await a.inputValue('#expense-title'),'停车');
+  assert.equal(await a.locator('.quick-titles').count(),0);
+  await a.fill('#expense-title','停车');assert.equal(await a.inputValue('#expense-title'),'停车');
   await a.fill('#expense-title','北坡停车');await a.locator('#expense-title').blur();
   await capture(a,'describe');
   await click(a,'.entry-extras summary');await a.fill('#expense-note','去程一号车，停在北门旁。');

@@ -24,6 +24,7 @@ try {
     await register(owner,'领队');await newBook(owner,'本机演练','朋友甲、朋友乙');
     await expense(owner,'60','停车',null);
     await click(owner,'.entry-extras summary');
+    await owner.selectOption('#expense-category','travel');
     await owner.fill('#expense-note','仅限本机演练');
     const data=await owner.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=300;canvas.height=200;
@@ -38,7 +39,9 @@ try {
       const name=visitors[i+1];
       await p.goto(invite);await register(p,name);await p.getByRole('button',{name,exact:true}).click();
       await p.waitForSelector('#expenses-region');assert.match(await p.innerText('.totals button'),/20\.00/);
+      assert(await p.isVisible('.expense-row .category-icon'));
       await click(p,'.expense-row');await click(p,'.entry-extras summary');
+      assert.equal(await p.inputValue('#expense-category'),'travel');
       assert.equal(await p.inputValue('#expense-note'),'仅限本机演练');
       await click(p,'#view-photo');await p.waitForSelector('#photo-preview img');
       await p.locator('#photo-preview img').evaluate(img=>img.decode());
@@ -48,7 +51,7 @@ try {
   } else {
     await owner.bringToFront();
     console.log('领队窗口先填写昵称，新建旅程并记一笔。将邀请链接粘贴到另外两个演练窗口，分别认领同行人。');
-    console.log('新支出需要金额和简短描述。点「备注和小票」可选一张演练图片，保存后在朋友窗口打开原单查看。');
+    console.log('新支出需要金额和简短描述。展开「分类、备注和小票」可选一张演练图片，保存后在朋友窗口打开原单查看。');
     console.log('演练只用内存。仅填写虚构资料，关闭全部演练窗口即可结束。');
     await Promise.all(pages.map(page=>once(page,'close')));
   }

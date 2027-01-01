@@ -193,3 +193,7 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 - `./tests/preview.command --check` 检查三窗演练入口。手动启动不要加参数。只用虚构资料，关闭全部窗口后数据消失。
 
 使用独立端口、虚构身份、本机内存 SQLite 和临时对象仓库。项目没有为本次测试创建托管资源。真机相机与键盘、真实身份、托管上传和故障补偿均需另行验证。
+
+## SKI-011 · 可选分类
+
+`node tests/check-browser.mjs both` 纳入 `categories`。单跑可用 `SNOWSHARE_BROWSER=chrome EVIDENCE=categories/chrome node tests/categories.mjs`，换 webkit 可对照。两名虚构成员验证 $18.01 停车费、只改分类与未保存提示、重开和清除、照片与备注、同额核对和删除撤销、过期编辑、转账与退款、JSON 下载恢复。另有旧账五类图标、占位描述、沿用部分名单、读屏名称与 320/390 像素和桌面截图。仅模拟视口，未覆盖真机。

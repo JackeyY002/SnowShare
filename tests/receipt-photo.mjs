@@ -44,7 +44,8 @@ await run(async()=>{
     await a.fill('#expense-title',empty);assert.match(await issue(a),/简短描述/);assert.equal(puts,0);
     assert.equal(await changes(a),3);assert.equal(await a.inputValue('#expense-amount'),'18.01');
   }
-  await shot(a,'required');await click(a,'.quick-titles button');assert.equal(await a.inputValue('#expense-title'),'停车');
+  await shot(a,'required');assert.equal(await a.locator('.quick-titles').count(),0);
+  await a.fill('#expense-title','停车');assert.equal(await a.inputValue('#expense-title'),'停车');
   await a.fill('#expense-title',' 山脚停车 ');await extras(a);
   await a.fill('#expense-note',note);
   assert.equal(await a.getAttribute('#photo-camera','capture'),'environment');

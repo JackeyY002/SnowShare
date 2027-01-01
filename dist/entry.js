@@ -71,9 +71,6 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
       </div>
       <input id="expense-title" class="description" aria-label="简短描述（必填）" maxlength="80" required enterkeyhint="done"
         value="${esc(existing?.title || '')}" placeholder="简短描述（必填）" autocomplete="off">
-      ${existing?'':`<div class="quick-titles" aria-label="常用描述" role="group">
-        ${['停车','加油','住宿','吃饭'].map(s=>'<button type="button">'+s+'</button>').join('')}
-      </div>`}
       ${extrasMarkup}
       <div class="payer-row">
         <label for="expense-payer">${refund ? '谁收的' : '谁付的'}</label>
@@ -112,8 +109,9 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
 
   const form = $('#expense-form');
   const input = $('#expense-amount');
-  const extras=attachExtras(form,existing,readPhoto,onLost);
+  const extras=attachExtras(form,existing,readPhoto,onLost,!refund);
   const description=$('#expense-title');
+  const initialTitle=description.value;
   input.addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.isComposing && event.keyCode!==229) {
       event.preventDefault();
@@ -123,10 +121,6 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
   description.oninput=()=>{
     description.removeAttribute('aria-invalid');
     $('#form-error').classList.remove('visible');
-  };
-  for (const word of form.querySelectorAll('.quick-titles button')) word.onclick=()=>{
-    description.value=word.textContent;
-    description.dispatchEvent(new Event('input',{bubbles:true}));
   };
   const checkboxes = [...form.querySelectorAll('input[name="participant"]')];
   const toggle = $('#toggle-all');
@@ -266,7 +260,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
       }
       const row={
         ...(existing || {id,category:'other',date:today(),mode:'equal',values:{}}),
-        title:legacy?existing.title:title,payer:payerSelect.value,
+        title:existing && (legacy || description.value===initialTitle) ? existing.title : title,payer:payerSelect.value,
         amount:fixed?existing.amount:amount(),shares,
       };
       return onSave(row,null,extras.collect(row));

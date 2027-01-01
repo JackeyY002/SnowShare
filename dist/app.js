@@ -1,6 +1,6 @@
 import { BUILD_VERSION } from './version.js';
 import * as entries from './entry.js';
-import { validateState, total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
+import { CATEGORIES, validateState, total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
 import { nicknameKey, same } from './shared.js';
@@ -11,6 +11,11 @@ const {restoreBackup}=migration;
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
+  bed:'<path d="M3 4v16m18 0v-8a3 3 0 0 0-3-3h-6v7M3 16h18"/><circle cx="7.5" cy="11" r="2.2"/>',
+  car:'<path d="M3 16v-4l2-3 1.6-4h10.8L19 9l2 3v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM5 9h14M6 13h2m8 0h2M5 17v2m14-2v2"/>',
+  coffee:'<path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M19 21V3c-3 2-4 6-4 11h4"/>',
+  ticket:'<path d="M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6ZM14 5v2m0 4v2m0 4v2"/>',
+  ski:'<path d="M4 20 16 4q2-2 4-1 0 2-1 4L8 21ZM20 20 8 4Q6 2 4 3q0 2 1 4l11 14ZM6 17l4 1m8-1-4 1"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   close:'<path d="M6 6l12 12M18 6 6 18"/>',
@@ -25,7 +30,7 @@ const paths = {
   upload:'<path d="M4 16v4h16v-4M12 15V3m-5 5 5-5 5 5"/>',
   file:'<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/>',
 };
-const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+const icon = (name,kind='icon') => `<svg class="${kind}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 const avatarColors = [['#deedff','#1b5aca'],['#ffebd4','#9d510c'],['#e4f6ed','#117451'],['#efe7ff','#6542aa'],['#ffdfeb','#ae375e'],['#dcf5f9','#147084']];
 const emptyBook = () => ({version:1,active:null,trips:[]});
 let state=emptyBook(), profile=null, pendingInvite=null, reviewingExit=null;
@@ -321,6 +326,14 @@ function splitHints(t) {
   return hints;
 }
 
+function expenseMark(row) {
+  const category=CATEGORIES[row.category];
+  if (row.kind==='refund' || row.category==='other' || !category) return avatar(row.payer);
+  return `<span class="category-mark" title="${category.name}" style="--category:${category.color}">
+    ${icon(category.icon,'category-icon')}<span class="sr-only">分类 ${category.name}</span>
+  </span>`;
+}
+
 function expenses(t) {
   const hints=splitHints(t);
   const mine = balances(t)[t.me];
@@ -341,7 +354,7 @@ function expenses(t) {
     last=e.date;
     const marked=reviewedExpense?.row.id===e.id;
     return `${date}<button class="expense-row" data-edit-expense="${e.id}"${marked?' data-reconciled="true"':''}>
-      ${avatar(payer.id)}
+      ${expenseMark(e)}
       <span class="txn-title">${marked?'<small class="receipt-tag">本次核对</small>':''}<strong>${named?esc(e.title):summary}</strong>
         <small>${named?summary+' · ':''}${split}${e.photo?' · 有小票':''}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
@@ -1743,7 +1756,7 @@ function helpModal() {
   const answers=[
     ['朋友发了邀请，怎么没看到名单？','请用自己的 ChatGPT 账号登录，首次只需设置昵称。回到原邀请页，或在登录的浏览器里重新打开聊天中的完整邀请。只打开首页不会加入旅程。链接失效时，请发起人重发。'],
     ['选错人或找不到名字怎么办？','点旅程标题下的成员名单，在「我是谁」切换到空闲名字。付款人、分摊和转账不会跟着改，请核对原名字的账单。名字被占时，先请同行人改回，或找发起人核对。换账号后需重开邀请。'],
-    ['如何补充备注或小票？','新支出填金额和简短描述，点常用词可直接填入。展开「备注和小票」选填，点保存才上传。同团成员都能看到，转发文字清单不会包含备注和照片。'],
+    ['如何选分类、补充备注或小票？','新支出填金额和简短描述即可保存。展开「分类、备注和小票」可选分类，支出列表会显示对应图标。选「不分类」恢复付款人头像。备注和小票均选填，点保存才上传。同团成员都能看到，转发文字清单不会包含备注和照片。'],
     ['保存失败，要再记一笔吗？','先保留此页。联网后点「核对并重试」，或打开原账核对金额、付款人和日期。若确实重复，再删除多出的记录。转账只作记录，撤销不会退回实际付款。'],
     ['谁可以看到账本？','由 ChatGPT 验证登录，平台管理会话。雪伴在云端保存账号标识、昵称、成员关系和账目。旅程默认私有。邀请可以转发，登录后凭邀请可见旅程名和待认领名字，加入后能查看和编辑整趟账。只发给同行人。'],
     ['设备上会留下什么？','新账本和未提交的输入只在打开的页面中使用，不写入本机长期存储。关闭或刷新会丢失未保存输入。旧版账本在原浏览器手动迁移并核对后才清理。下载的备份和聊天里的邀请由你保管。'],
