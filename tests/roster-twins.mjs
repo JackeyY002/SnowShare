@@ -79,6 +79,20 @@ await run(async()=>{
     assert(hints[1].includes('星')&&!hints[1].includes('月'));
     assert(hints[2].includes('月')&&!hints[2].includes('星'));
   }
+  // Equally common names. The organizer paid for all three rooms but
+  // stayed elsewhere. All three entries have the same viewer subtotal.
+  for(const split of [[1,2,3,4],[1,2,3,5],[4,5,6,7]]){
+    await expense(p,'400','代订',null,split);await save(p);
+  }
+  await fit(p);await shot(p,'tied-members');
+  const tied=await p.locator('.expense-row .receipt-people').allInnerTexts();
+  console.log('equally common names',tied.slice(0,3));
+  if(BUILD_VERSION.version==='2.7.30')assert.equal(tied[1],tied[2]);
+  else if(!before){
+    assert.equal(tied[1],'其中有 月');assert.equal(tied[2],'其中有 冬');
+    assert.match(tied[0],/^其中有 /);
+    for(const hint of tied)assert(hint.split('、').length<=3);
+  }
   for(const title of ['去程','返程','过路','过路']){
     await expense(p,'75',title,null,title==='返程'?[1,2,3,6]:[1,2,3,5]);await save(p);
   }

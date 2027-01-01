@@ -273,11 +273,10 @@ function splitHints(t) {
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(e);
   }
-  for(const rows of groups.values()){
-    if(rows.length<2)continue;
+  function describe(rows,truncated) {
     const count=new Map();
     for(const row of rows)for(const id of Object.keys(row.shares))count.set(id,(count.get(id)||0)+1);
-    if(count.size===Object.keys(rows[0].shares).length)continue;
+    if(count.size===Object.keys(rows[0].shares).length)return;
     for(const row of rows){
       const names=t.members.filter(m=>Object.hasOwn(row.shares,m.id));
       // Prefer less common names before truncating a long list.
@@ -287,7 +286,18 @@ function splitHints(t) {
       const list=side.slice(0,3).map(m=>receiptName(m.id)).join('、');
       const label=short?(row.kind==='refund'?'抵扣人 ':'分摊人 '):'其中有 ';
       hints.set(row.id,label+list+(side.length>3?' 等':''));
+      if(truncated && side.length>3){
+        if(!truncated.has(list))truncated.set(list,[]);
+        truncated.get(list).push(row);
+      }
     }
+  }
+  for(const rows of groups.values()){
+    if(rows.length<2)continue;
+    const truncated=new Map();
+    describe(rows,truncated);
+    // If the three visible names tie, compare just those rosters once.
+    for(const tied of truncated.values())if(tied.length>1)describe(tied);
   }
   return hints;
 }
