@@ -182,3 +182,14 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 `node tests/rollback-credit.mjs` 只加载本地当前及 `05a2bbf` 的服务处理函数。两份独立内存库核对两次部分退款与既有 $45 还款。旧服务追加无关记录后，核对新版读取、原回执、过期删除和新版纠正。第二份账由旧服务直接接受未调尾分的删除，回到新版仍有反向一分，作为已知恢复限制单列。`legacy-refund.mjs` 验证旧页面配现服务会被拒绝，和整个服务回退分开看。
 
 `SNOWSHARE_BROWSER=webkit node tests/group-arrival.mjs --check` 同一回环服务的 Chrome 和 WebKit 共 12 个独立模拟身份。11 名受邀者从一个版本开始，两人同时选择，一人误点刚占用的名字。第六名重新读到可选名单后只新增一笔支出。核对两种不同的重选提示，禁止自动加入。最后 12 端逐一核对原单 ID、本人身份、应摊与净额。用 1 到 600 的秒数替换 `--check` 可分批延时，不计入原有长测时长。
+
+### SKI-010
+
+新支出要显式填写简短描述。先前以「支出」或空字符串代表新费用的用例改用真实描述，预置旧账及退款仍保留原占位名。独自记账不提示重复，另有成员已加入时为未到朋友代记的匹配票据也需核对。未改变核算和分摊预期。
+
+- `npm test` 包含 `receipt-photo.test.mjs`。检查权限、令牌与回执、同一请求交错、替换或读到一半撤权、旧账撤销、移除与整趟删除、独立大小上限、元数据剔除、数据库异常和旧服务回退反例。内存对象仓库按测试实例销毁。
+- `node tests/check-browser.mjs both` 包括 `receipt-photo`、`photo-recovery`、`photo-privacy`、`photo-interrupt`。WebKit 的同源预览允许 blob。传输失败在回环服务器截断真实响应，避免自动化工具重新组装上传正文。测试器之外无请求转发。
+- `SNOWSHARE_BROWSER=chrome EVIDENCE=walkthrough/chrome node tests/receipt-walkthrough.mjs` 用虚构的四人拼车核对截图。替换两处 chrome 为 webkit 即可在另一浏览器检查。
+- `./tests/preview.command --check` 检查三窗演练入口。手动启动不要加参数。只用虚构资料，关闭全部窗口后数据消失。
+
+使用独立端口、虚构身份、本机内存 SQLite 和临时对象仓库。项目没有为本次测试创建托管资源。真机相机与键盘、真实身份、托管上传和故障补偿均需另行验证。

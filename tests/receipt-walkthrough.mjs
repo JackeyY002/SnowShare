@@ -1,0 +1,50 @@
+// Capture a short, reproducible local walkthrough. No real photos or invitation leaves this process.
+import {run,url,register,newBook,action,click,close,expense,save,device,latest,fit,shot,inspect,bucket,net,modalClosed,ready,assert} from './cloud-fixture.mjs';
+import {BUILD_VERSION} from '../dist/version.js';
+const capture=async(p,name)=>{
+  await ready(p);await fit(p);
+  await p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+  await shot(p,name);
+};
+await run(async()=>{
+  console.log('build',BUILD_VERSION.label);
+  const a=await device('drive',390),b=await device('passenger',390);
+  for(const p of [a,b])await p.clock.setFixedTime(new Date('2027-01-01T17:00:00Z'));
+  await a.goto(url);await register(a,'小满');await newBook(a,'太浩湖跨年滑雪','阿泽、可可、晨');
+  await action(a,'share');await click(a,'#start-share');
+  const link=await a.inputValue('#invite-link'),id=new URL(link).hash.slice(6).split('.')[0];await close(a);
+  await b.goto(link);await register(b,'阿泽');await b.getByRole('button',{name:'阿泽',exact:true}).click();
+  await b.waitForSelector('#expenses-region');await latest(a,id);
+  await expense(a,'18.01','',1,[0,1,3]);
+  await click(a,'.quick-titles button');assert.equal(await a.inputValue('#expense-title'),'停车');
+  await a.fill('#expense-title','北坡停车');await a.locator('#expense-title').blur();
+  await capture(a,'describe');
+  await click(a,'.entry-extras summary');await a.fill('#expense-note','去程一号车，停在北门旁。');
+  const data=await a.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=680;c.height=840;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,680,840);ctx.fillStyle='#134381';ctx.fillRect(0,0,680,150);
+    ctx.fillStyle='white';ctx.font='bold 41px sans-serif';ctx.fillText('NORTH LOT   /   TAHOE',62,93);
+    ctx.fillStyle='#1a3153';ctx.font='35px monospace';ctx.fillText('01 JAN 2027',62,245);
+    ctx.fillText('DAY PARKING   x   1',62,365);ctx.fillRect(62,422,556,3);
+    ctx.font='bold 57px sans-serif';ctx.fillText('TOTAL     $18.01',62,532);
+    ctx.font='30px monospace';ctx.fillStyle='#526582';ctx.fillText('DEMO     /     SNOWSHARE',62,744);
+    return c.toDataURL().split(',')[1];
+  });
+  await a.setInputFiles('#photo-file',{name:'demo.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+  await a.waitForSelector('#photo-preview img');await a.locator('#photo-preview img').evaluate(img=>img.decode());
+  await capture(a,'preview');assert.equal(bucket.writes,0);
+  await save(a);assert.equal(bucket.writes,1);const saved=(await latest(b,id)).expenses[0];
+  assert.deepEqual(Object.values(saved.shares),[601,600,600]);assert(saved.photo);
+  await capture(b,'other');
+  await click(b,'.expense-row');await click(b,'.entry-extras summary');
+  await click(b,'#view-photo');await b.waitForSelector('#photo-preview img');
+  await b.locator('#photo-preview img').evaluate(img=>img.decode());
+  await click(b,'#photo-preview');await capture(b,'open');await close(b);await modalClosed(b);
+  await expense(a,'18.01','北坡停车',1,[0,1,3]);await click(a,'.save-expense');
+  await a.waitForSelector('#compare-existing');await capture(a,'choice');await click(a,'#compare-existing');
+  await modalClosed(a);assert.equal(bucket.writes,1);
+  assert.deepEqual((await latest(a,id)).expenses,[saved]);await net(a,[-601,1201,0,-600]);
+  await capture(a,'settle');await inspect(a);await inspect(b);
+  console.log('PASS 4 friends, 3 riders. Payer gets 1201 cents. Non-rider 0. One charge, one image, no duplicates.');
+});
