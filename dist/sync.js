@@ -44,17 +44,28 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
   let timer;
   const byId=id=>all().find(x=>x.id===id);
   const active = t => byId(t.id)===t && !dialog.open;
+  function issueFor(t) {
+    const problem = problems.get(t.id);
+    // A conflict decision is only valid for the exact local state that produced it.
+    // Reconcile again after another entry, an identity change or a cross-tab update.
+    if (problem?.snapshot && problem.snapshot !== t && !same(problem.snapshot, t)) {
+      problems.delete(t.id);
+      queue();
+      return;
+    }
+    return problem;
+  }
   function status(t) {
     if (!t.sync) return '仅存本机';
     if (!navigator.onLine) return pending(t)?'离线 · 待同步':'离线 · 已存本机';
-    if (problems.has(t.id)) return '同步需处理';
+    if (issueFor(t)) return '同步需处理';
     return pending(t) ? '已存本机 · 待同步':'共享中 · 已同步';
   }
   function paintStatus() {
     document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=status(current()));
     const notice=document.querySelector('#sync-warning');
     if(notice) {
-      const err=problems.get(current().id);
+      const err=issueFor(current());
       notice.hidden=!err;
       notice.querySelector('span').textContent=err?.message || '';
     }
@@ -68,7 +79,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     commit(s=>{s.trips[s.trips.findIndex(x=>x.id===t.id)]=next;},{fromSync:true});
   }
   async function sync(t) {
-    if (!t?.sync || !navigator.onLine || busy.has(t.id) || dialog.open || problems.get(t.id)?.conflict) return;
+    if (!t?.sync || !navigator.onLine || busy.has(t.id) || dialog.open || issueFor(t)?.conflict) return;
     busy.add(t.id);
     const {room,revision,base}=t.sync;
     try {
@@ -99,7 +110,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
           catch {conflicts.push('名单或分摊');}
           if (conflicts.length) {
             const repeat=duplicates.length===1 && conflicts.length===1 ? {entry:duplicates[0], mergedTrip} : null;
-            problems.set(t.id,{message:conflicts.join('、')+'有不同修改。两份都已保留，请核对。',conflict:remote,repeat});
+            problems.set(t.id,{message:conflicts.join('、')+'有不同修改。两份都已保留，请核对。',conflict:remote,repeat,snapshot:t});
             return;
           }
           next=mergedTrip;
@@ -140,8 +151,10 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         '<button class="button" id="both">确有两笔</button><button class="button primary" id="one">同一笔，只算一次</button>');
       for(const id of ['one','both']) act('#'+id,()=>{
         if (byId(t.id)!==t) throw new Error('账本已变化，请关闭后重试。');
-        if(id==='one') mergedTrip.transfers=mergedTrip.transfers.filter(p=>p.id!==entry.id);
-        replace(t,mergedTrip);closeModal();queue();
+        const next = id==='one'
+          ? {...mergedTrip, transfers:mergedTrip.transfers.filter(p=>p.id!==entry.id)}
+          : mergedTrip;
+        replace(t,next);closeModal();queue();
       });
       return;
     }
@@ -162,7 +175,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
   }
 
   function manage() {
-    const t=current(), err=problems.get(t.id);
+    const t=current(), err=issueFor(t);
     if (err?.conflict) return showIssue(t,err);
     if (!t.sync) {
       if(t.demo) {
@@ -172,7 +185,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         return;
       }
       openModal('邀请雪友','',`<p>开启后仅将「${esc(t.name)}」的成员、费用、转账及分组存入共享账本。其他行程仍只在本机。</p>
-        <p>拿到邀请链接的人可以查看、编辑和转发。请只发给同行朋友。你可以更换链接或停止共享。</p>
+        <p>朋友需要能打开当前站点。拿到邀请链接的人可以查看、编辑和转发。请只发给同行朋友。你可以更换链接或停止共享。</p>
         <p class="entry-hint">管理权限保存在这台设备的当前浏览器。清除网站数据会丢失管理权限，JSON 备份只包含账目。</p>`,
         '<button class="button" data-action="close-modal">取消</button><button id="start-share" class="button primary">开启共享并生成链接</button>');
       const room=uid(), keys={owner:secret(),invite:secret()};

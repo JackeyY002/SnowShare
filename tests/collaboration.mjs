@@ -154,19 +154,28 @@ try {
   await a.waitForFunction(()=>JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.at(-1).sync.base.transfers.length===1);
   await guest.setOffline(false);
   await b.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
+  // Keep recording while the transfer is waiting for review.
+  await click(b,'[data-page="overview"]');
+  await quick(b,'待核对期间的停车费','6.25');
+  await b.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
   await click(b,'#sync-warning button');
   await click(b,'#one');
+  assert.equal((await active(b)).expenses.at(-1).title,'待核对期间的停车费');
   assert.equal((await active(b)).transfers.length,1);
   assert.equal((await active(b)).transfers[0].amount,125);
   assert.deepEqual((await active(b)).transfers,(await active(a)).transfers);
-  console.log('PASS simultaneous transfer confirmation counted once');
+  await waitSynced(b,7);
+  await a.evaluate(()=>dispatchEvent(new Event('online')));
+  await waitSynced(a,7);
+  assert.deepEqual((await active(a)).expenses,(await active(b)).expenses);
+  console.log('PASS concurrent transfer counted once, subsequent edits retained on both devices');
   await click(a,'[data-page="overview"]');
   await act(a,'refund');
   await a.fill('#expense-amount','4.00');
   await submit(a);
-  await waitSynced(a,7);
+  await waitSynced(a,8);
   await b.evaluate(()=>dispatchEvent(new Event('online')));
-  await waitSynced(b,7);
+  await waitSynced(b,8);
   assert.equal((await active(b)).expenses.at(-1).kind,'refund');
   console.log('PASS shared refund and retained transfer');
   await act(a,'share');
@@ -182,7 +191,7 @@ try {
   await click(a,'#disconnect');
   await click(a,'#change-share');
   await a.waitForFunction(()=>!JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.at(-1).sync);
-  assert.equal((await active(a)).expenses.length,7);
+  assert.equal((await active(a)).expenses.length,8);
   assert.deepEqual(errors,[]);
   console.log('PASS invite rotation, revoked access, safe disconnect');
 } finally {
