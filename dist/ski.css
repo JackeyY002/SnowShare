@@ -355,3 +355,13 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
 .compare-rows p {font-size:.9375rem}
 .compare-rows small {margin-bottom:6px}
 .compare-rows .button,.compare-rows .text-button {min-height:46px;width:100%;white-space:normal}
+
+#find-expenses {min-width:44px;color:var(--muted)}
+#find-expenses[aria-expanded=true] {color:var(--blue);background:var(--blue-soft)}
+#find-controls {padding:14px 0 0}
+#find-controls input {min-width:0;width:100%}
+#expense-matches {display:block;margin-top:5px}
+@media(min-width:601px) {
+  #find-expenses {margin-left:auto}
+  #find-expenses+.add-zone {margin-left:0}
+}

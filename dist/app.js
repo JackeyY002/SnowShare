@@ -9,6 +9,7 @@ import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
+  search:'<circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   close:'<path d="M6 6l12 12M18 6 6 18"/>',
   check:'<path d="m4 12 5 5L20 6"/>',
@@ -327,7 +328,74 @@ function settlements(t) {
     ${records || '<p class="hint">还没有转账记录。</p>'}</section>`;
 }
 
-function render() {
+// Search stays on this screen. Match money in whole cents and leave the
+// trip totals, source records and settlement calculation untouched.
+function setupFind(t,prior) {
+  const button=$('#find-expenses'),panel=$('#find-controls'),input=$('#expense-query');
+  const count=$('#expense-matches');
+  const members=new Map(t.members.map(m=>[m.id,nicknameKey(m.name)]));
+  const names=new Set(members.values());
+  const data=new Map(t.expenses.map(e=>[e.id,e]));
+  const rows=[...document.querySelectorAll('.expense-row')];
+  function filter() {
+    const query=nicknameKey(input.value).replace(/([$¥€])\s+/g,'$1');
+    const words=query?query.split(' '):[];
+    const credit=words.includes('退款');
+    const matches=words.map(word=>{
+      if (/^-?[$¥€]?(?:\d+|\d*[.,]\d{1,2})$/.test(word)) {
+        let value;
+        try {value=toCents(word.replace(/^-?[$¥€]?/,''),Number.MAX_SAFE_INTEGER);}
+        catch {return ()=>false;}
+        const refund=credit || word.startsWith('-');
+        return e=>e.amount===value && (e.kind==='refund')===refund;
+      }
+      if (word==='我') return e=>e.payer===t.me;
+      if (word==='退款') return e=>e.kind==='refund';
+      if (names.has(word)) return e=>members.get(e.payer)===word;
+      return e=>members.get(e.payer).includes(word) || nicknameKey(e.title).includes(word);
+    });
+    let heading,n=0;
+    for (const row of rows) {
+      if (row.previousElementSibling?.classList.contains('day')) {
+        heading=row.previousElementSibling;
+        heading.hidden=true;
+      }
+      const e=data.get(row.dataset.editExpense);
+      row.hidden=!matches.every(test=>test(e));
+      if (!row.hidden) {heading.hidden=false;n++;}
+    }
+    count.textContent=!query?'试试「小林 18」查付款人和整笔金额':
+      n?'找到 '+n+' / '+rows.length+' 笔，合计仍为全程金额':'没有找到这笔支出，试试其他金额或名字。';
+  }
+  function show(open) {
+    panel.hidden=!open;
+    button.setAttribute('aria-expanded',String(open));
+    button.setAttribute('aria-label',open?'关闭查找':'查找支出');
+    button.innerHTML=icon(open?'close':'search');
+    if (!open) input.value='';
+    filter();
+  }
+  button.onclick=()=>{
+    show(panel.hidden);
+    (panel.hidden?button:input).focus();
+  };
+  input.oninput=filter;
+  input.onkeydown=event=>{
+    if (event.isComposing) return;
+    if (event.key==='Escape') {event.preventDefault();button.click();}
+    if (event.key==='Enter') {event.preventDefault();input.blur();}
+  };
+  if (prior) {
+    input.value=prior.text;
+    show(true);
+    if (prior.cursor) {
+      input.focus({preventScroll:true});
+      input.setSelectionRange(...prior.cursor);
+    }
+  }
+}
+
+function render(resetFind=false) {
   // Keep the check visible across unrelated live additions, on this screen only.
   const t=trip();
   if (reviewedExpense && (screen!=='ready' || page!=='overview' || !viewId ||
@@ -341,6 +409,12 @@ function render() {
     return;
   }
   const costs = page==='overview';
+  const find=costs && t.expenses.length>=16;
+  const key=t.id+'/'+t.me;
+  const old=find && !resetFind && $('#find-controls:not([hidden]) #expense-query');
+  const prior=old && old.dataset.owner===key && {
+    text:old.value,cursor:document.activeElement===old?[old.selectionStart,old.selectionEnd]:null,
+  };
   $('#app').innerHTML=`<main id="main" class="ledger">
     ${ledgerHeader(t)}
     ${reviewingExit===t.id?`<aside class="exit-guide">${exitPath(t)} <button class="text-button" data-action="delete-account">返回清单</button></aside>`:''}
@@ -348,17 +422,23 @@ function render() {
       <nav class="tabs" aria-label="账本">
         <button aria-pressed="${costs}" data-page="overview">支出</button>
         <button aria-pressed="${!costs}" data-page="settlements">余额</button>
+        ${find?`<button class="icon-button" id="find-expenses" aria-label="查找支出" aria-expanded="false" aria-controls="find-controls">${icon('search')}</button>`:''}
         <div class="add-zone"><button class="button primary add" data-action="add-expense">${icon('plus')}记一笔</button></div>
       </nav>
+      ${find?`<div id="find-controls" role="search" hidden>
+        <input id="expense-query" type="search" data-owner="${key}" autocomplete="off" spellcheck="false"
+          aria-label="查找金额、付款人或支出名称" placeholder="金额、付款人或名称" enterkeyhint="search">
+        <small role="status" id="expense-matches"></small>
+      </div>`:''}
       ${costs ? expenses(t) : settlements(t)}
     </div>
     ${footer()}
   </main>`;
-
+  if (find) setupFind(t,prior);
 }
 function setPage(next) {
   page=next;
-  render();
+  render(true);
   window.scrollTo({top:0,behavior:'instant'});
 }
 
@@ -432,6 +512,9 @@ function expenseModal(id,refundOf) {
       if (present) reviewedExpense={book:viewId,me:trip().me,row:present};
       closeModal();
       if (!existing || present) setPage('overview');
+      else if (!checking && $('.expense-row[data-edit-expense="'+CSS.escape(reference)+'"]')?.hidden) {
+        notify('已保存，修改后不再符合查找条件。');
+      }
       if (checking) {
         if(!present) {
           notify('已核对，这笔记录已不存在。没有重新记入。');
