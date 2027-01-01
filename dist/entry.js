@@ -283,7 +283,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   const left=source.amount-previous;
   const amount=existing?.amount || (full?left:0);
   const beneficiaries=t.members.filter(m=>Object.hasOwn(source.shares,m.id));
-  const title=source.title==='支出'?'原单退款':source.title;
+  const title=ledger.hasDescription?.(source.title)?source.title:'原单退款';
   const label=m=>esc(m.name)+(m.id===t.me?'（我）':'');
   const date=existing?'退款 '+existing.date+' · ':'';
   openModal(existing?'修改退款':'记商家退款',date+'原单 '+source.date+' · '+esc(source.title)+' · 原付 '+money(source.amount),

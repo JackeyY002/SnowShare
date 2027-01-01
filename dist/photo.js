@@ -124,8 +124,11 @@ export function attachExtras(form,existing,read,onLost) {
       preview.hidden=false;
       preview.scrollIntoView({block:'nearest'});
     } catch(err) {
-      if (turn!==generation || !details.isConnected) return;
+      // Collapsing the preview invalidates its image, not the loss of access
+      // to the still-open expense. A detached editor belongs to another view.
+      if (!details.isConnected) return;
       if (err.status===404 && onLost) { onLost(err);return; }
+      if (turn!==generation) return;
       failedPick=!!file;
       failure=err.status===404?'已无权查看这张小票。':err.message || '照片处理失败，请重新选择。';
     } finally {
