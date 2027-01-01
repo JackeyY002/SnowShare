@@ -3,8 +3,8 @@ import { openEntry } from './entry.js';
 import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
-import { nicknameKey, same } from './shared.js';
-import { request, forgetAccount, readTrip, listTrips, directory, createTrip, saveTrip, changeTrip, invitePattern } from './sync.js';
+import { nicknameKey } from './shared.js';
+import { request, forgetAccount, readTrip, listTrips, directory, createTrip, saveTrip, changeTrip, invitePattern, verifySuggestion } from './sync.js';
 import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -37,6 +37,8 @@ const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChann
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
 const person = id => trip().members.find(m => m.id === id);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Keep the original local day when retrying an uncertain write after midnight.
+function recordedDay() { return intent.recordedDay ??= today(); }
 const formats = new Map();
 function money(cents, currency = trip().currency) {
   if(!formats.has(currency)) formats.set(currency,new Intl.NumberFormat(currency==='USD'?'en-US':'zh-CN',{
@@ -358,7 +360,7 @@ function formError(error) { const el=$('#form-error'); if (el && $('#modal').ope
 function expenseModal(id) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
   expenseDraft=openEntry({
-    t, existing, openModal, esc, avatar, money, today,
+    t, existing, openModal, esc, avatar, money, today:recordedDay,
     async onSave(expense) {
       await updateTrip(current=>{
         const index=current.expenses.findIndex(e=>e.id===expense.id);
@@ -564,11 +566,12 @@ function confirmSettlement(index) {
   confirmModal(p?'确认已转账':'补记转账',parties,async()=>{
     const amount=toCents($('#transfer-amount').value, 1_000_000_000_000);
     const from=p?.from || $('#paid-by').value, to=p?.to || $('#paid-to').value;
-    const date=today();
+    const date=recordedDay();
     if(!validDate(date)) throw new Error('请填写转账日期。');
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if(!amount || (p && amount>p.amount)) throw new Error('请填写大于零且不超过待付款的金额。超额部分可另行补记。');
     if (p && !intent.pending) {
+      intent.suggestion=p;
       const latest=await readTrip(t.id);
       if (latest.sync.revision!==t.sync.revision) {
         if (latest.transfers.some(item=>item.id===transferId)) {
@@ -576,9 +579,7 @@ function confirmSettlement(index) {
           notify('已确认这笔转账');
           return;
         }
-        if (!same(settlementPlan(latest),settlementPlan(t))) {
-          throw new Error('待付款已变化，未重复记账。请关闭窗口核对最新余额。');
-        }
+        verifySuggestion(latest,p);
       }
     }
     if (await updateTrip(current=>current.transfers.push({from,to,amount,id:transferId,date}))) {
