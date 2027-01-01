@@ -105,7 +105,7 @@ await run(async()=>{
   a.on('request',r=>{if(r.method()==='PUT')puts++;});
   await click(a,'[data-settle]');
   await a.fill('#transfer-amount','111.11');await click(a,'#confirm-button');
-  assert.match(await a.innerText('#form-error'),/不超过待付款/);
+  assert.match(await a.innerText('#form-error'),/最多记 \$111\.10。若一次付了 \$111\.11/);
   assert.equal(puts,0);
   await a.clock.setFixedTime(before+90000);
   await a.fill('#transfer-amount','1.65');await click(a,'#confirm-button');await modalClosed(a);

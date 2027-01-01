@@ -64,7 +64,11 @@ await run(async()=>{
         await enter(c,'50');await modalClosed(c);
         if(mode==='during')await click(a,'#record-whole');else await confirm(a);
         await a.waitForSelector('#form-error.visible');assert.equal(leader,0);
-        if(mode==='during')assert(!(await a.isVisible('#paid-by')));
+        assert.match(await a.innerText('#form-error'),mode==='during'?/账目或身份有变化/:/待付款已变化/);
+        if(mode==='during'){
+          assert(!(await a.isVisible('#paid-by')));
+          assert(!(await a.isVisible('#record-whole')));
+        }
         else assert.equal(await a.inputValue('#paid-to'),ids[2]);
         await verify(c,[3000,5000],covered);console.log('PASS',mode,'other end recorded two prior payments, no accepted third');
       }else{
@@ -125,7 +129,7 @@ await run(async()=>{
         console.log('BEFORE followed remainder guidance, one $80 receipt became 30+50+80, payee owes $80');
       }else{
         assert(!/超额|补记/.test(zero));assert(!/超额部分/.test(message));
-        for(const term of ['补记转账','$30.00','$80.00','一整笔'])assert(message.includes(term));
+        for(const term of ['「去补记整笔」','$30.00','$80.00','核对双方'])assert(message.includes(term));
         let discarded=0;a.on('dialog',async dialog=>{discarded++;await dialog.accept();});
         await carry();await shot(a,'prefilled-payment');
         assert.equal(discarded,0);await confirm(a);await modalClosed(a);assert.equal(leader,1);
