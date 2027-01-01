@@ -1,5 +1,5 @@
 // Same payment across two members. All identities, photos and storage are isolated.
-import {assert,run,url,click,action,close,device,register,newBook,expense,save,latest,shot,fit,inspect,bucket,net,modalClosed,bookId,ready} from './cloud-fixture.mjs';
+import {assert,run,url,click,action,close,device,register,newBook,expense,save,latest,shot,fit,inspect,bucket,net,modalClosed,bookId,ready,shots} from './cloud-fixture.mjs';
 import {seedBooks} from './seed-books.mjs';
 import {demoState} from '../dist/ledger.js';
 import {BUILD_VERSION} from '../dist/version.js';
@@ -13,6 +13,17 @@ const capture=async(p,name)=>{
   await p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
   await shot(p,'category-'+name);
 };
+async function grouped(p,name) {
+  const grouped=await p.locator('#extras-state').evaluate((n,name)=>{
+    return [name,'有备注','有小票'].every(text=>{
+      const i=n.textContent.indexOf(text);if(i<0)return false;
+      const range=document.createRange();
+      range.setStart(n.firstChild,i);range.setEnd(n.firstChild,i+text.length);
+      return range.getClientRects().length===1;
+    });
+  },name);
+  assert(grouped,'Avoid breaking a single phrase over two lines');
+}
 async function image(p) {
   const png=await p.evaluate(()=>{
     const c=document.createElement('canvas');c.width=480;c.height=260;
@@ -49,12 +60,14 @@ async function legacy() {
   t.expenses.push({...t.expenses[0],id:'old',category:'other',title:'支出'});
   await seedBooks('past',1,t);
   const p=await device('past',1120);
+  await p.setViewportSize({width:1120,height:1290});
   await p.goto(url);await p.waitForSelector('.journey');
   const id=await bookId(p);await click(p,'.journey');
   for(const row of t.expenses)await expectMark(p,row);
   const shapes=await p.locator('.category-icon').evaluateAll(nodes=>nodes.map(n=>n.innerHTML));
   assert.equal(new Set(shapes).size,5);
   await capture(p,'five-desktop');
+  await p.locator('#expenses-region').screenshot({path:shots+'/category-five.png'});
   await p.setViewportSize({width:390,height:844});
   await capture(p,'five-mobile');
   await edit(p,t.expenses[0]);await toggle(p);
@@ -70,6 +83,15 @@ async function legacy() {
   await expense(p,'8','途中补给',null,[0,4,5],true);
   assert.equal(await p.inputValue(field),'other');await save(p);
   assert.equal((await latest(p,id)).expenses.at(-1).category,'other');
+  await p.setViewportSize({width:320,height:725});
+  const long='太浩湖北坡停车场返程拼车费（第二辆车）'+'雪场至住宿'.repeat(11);
+  await expense(p,'1000000',long,1,[0,1,3,5]);
+  await toggle(p);await p.selectOption(field,'travel');await image(p);await save(p);
+  const last=(await latest(p,id)).expenses.at(-1);assert(last.photo);assert.equal(last.title,long);
+  const row=p.locator('[data-edit-expense="'+last.id+'"]');await expectMark(p,last);
+  assert.match(await row.innerText(),/由阿泽支付.*有小票/);
+  assert.match(await row.innerText(),/1,000,000\.00/);
+  await row.evaluate(n=>n.scrollIntoView({block:'center'}));await capture(p,'long-320');
   await inspect(p);
   console.log('PASS legacy placeholder, five shapes, preserving original text and CRLF, partial roster reuse without category');
 }
@@ -106,6 +128,7 @@ await run(async()=>{
   let warned=false;a.once('dialog',async d=>{warned=d.message().includes('未保存');await d.dismiss();});
   await close(a);assert(warned);assert.equal(await a.inputValue(field),'travel');
   await capture(a,'choice-320');await toggle(a);assert.match(await a.innerText('#extras-state'),/交通.*有备注.*有小票/);
+  await grouped(a,'交通');
   await save(a);const travel={...base,category:'travel'};
   assert.deepEqual((await latest(b,id)).expenses,[travel]);assert.deepEqual((await latest(a,id)).expenses,[travel]);
   await expectMark(a,travel);await expectMark(b,travel);
@@ -168,10 +191,27 @@ await run(async()=>{
   await ready(c);await click(c,'#confirm-button');await modalClosed(c);
   for(const entry of restored) await expectMark(c,entry);
   console.log('PASS partial settlement, refund, original transfer unchanged, JSON download and restoration');
-  await a.setViewportSize({width:320,height:560});await a.evaluate(()=>document.documentElement.style.fontSize='200%');
-  await expectMark(a,gear);await capture(a,'large-320');
-  await edit(a,gear);await toggle(a);await capture(a,'large-choice-320');
+  await latest(a,id);await a.setViewportSize({width:320,height:560});
+  await a.evaluate(()=>document.documentElement.style.fontSize='200%');
+  assert(await a.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).fontSize)>=32));
+  await expectMark(a,gear);
+  const big=a.locator('[data-edit-expense="'+gear.id+'"]');
+  await big.evaluate(n=>n.scrollIntoView({block:'center'}));await capture(a,'large-320');
+  await big.focus();await a.keyboard.press('Enter');await toggle(a);
+  await a.locator(field).evaluate(n=>n.scrollIntoView({block:'center'}));
+  await grouped(a,'装备租赁');await capture(a,'large-choice-320');
   await close(a);await modalClosed(a);
   for(const p of [a,b,c])await inspect(p);
   await legacy();
+  // A day of grouped expenses and one unclassified row, on a single screen.
+  const sample=demoState().trips[0];
+  const names=['湖畔木屋','北坡拼车','双日雪票','雪板和雪鞋','晚餐','停车'];
+  sample.expenses=sample.expenses.map((row,i)=>({...row,title:names[i],date:'2027-01-01',
+    category:i===5?'other':row.category}));
+  await seedBooks('day',1,sample);const day=await device('day',390);
+  await day.setViewportSize({width:390,height:960});
+  await day.goto(url);await click(day,'.journey');await day.waitForSelector('.expense-row');
+  await capture(day,'day-390');
+  await day.setViewportSize({width:1080,height:997});await capture(day,'day-desktop');
+  await inspect(day);
 });
