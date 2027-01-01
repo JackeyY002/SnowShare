@@ -695,6 +695,18 @@ function nameForm() {
 const splitNamesInput = text => text.split(/[\n\r,，、;；\t]+/).map(n=>n.trim()).filter(Boolean);
 function setupNames() {
   const input = $('#trip-members'), tokens=$('#tokens'), add=$('#add-name');
+  // The keyboard can shrink an already focused form. Wrapped names can
+  // also push the same input below the scrollable part of the dialog.
+  if (typeof ResizeObserver==='function') {
+    const pane=input.closest('.modal-body');
+    const size=new ResizeObserver(()=>{
+      if (!input.isConnected || !$('#modal').open) return size.disconnect();
+      if (document.activeElement===input && !pane.querySelector('#form-error.visible'))
+        input.scrollIntoView({block:'nearest',behavior:'instant'});
+    });
+    size.observe(pane);
+    size.observe(input.form);
+  }
   const names=[];
   function draw() {
     tokens.innerHTML=names.map((name,i)=>`<button type="button" class="token" data-at="${i}" aria-label="移除${esc(name)}">${esc(name)}${icon('close')}</button>`).join('');
