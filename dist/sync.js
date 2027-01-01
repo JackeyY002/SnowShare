@@ -110,8 +110,12 @@ export function verifySuggestion(trip,suggestion) {
   }
 }
 
-function verifyPeople(base,local,remote) {
-  if (same(base.members,remote.members)) return;
+function verifyEditContext(base,local,remote) {
+  const linked=new Set();
+  for (const t of [base,local,remote]) {
+    for (const e of t.expenses) if (e.refundOf) linked.add(e.refundOf);
+  }
+  if (!linked.size && same(base.members,remote.members)) return;
   const before=new Map(base.members.map(m=>[m.id,nicknameKey(m.name)]));
   const after=new Map(remote.members.map(m=>[m.id,nicknameKey(m.name)]));
   // Check names on both sides of every edited record, including reversals.
@@ -120,7 +124,7 @@ function verifyPeople(base,local,remote) {
     const next=new Map(local[key].map(row=>[row.id,row]));
     for (const id of new Set([...old.keys(),...next.keys()])) {
       if (same(old.get(id),next.get(id))) continue;
-      const source=old.get(id)?.refundOf || next.get(id)?.refundOf;
+      const source=old.get(id)?.refundOf || next.get(id)?.refundOf || (linked.has(id) && id);
       if (key==='expenses' && source) {
         // A cash refund uses the original roster and the amount still due.
         // Do not auto-merge a stale split after a second refund or a deletion.
@@ -145,7 +149,7 @@ function verifyPeople(base,local,remote) {
 // rebasing the choice to keep two. Never identify a receipt by amount alone.
 function checkCompared(base,remote,{field,row,input}) {
   if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
-  verifyPeople(base,input,remote);
+  verifyEditContext(base,input,remote);
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
     throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
   }
@@ -221,7 +225,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
     if (intent.comparison) checkCompared(original,remote,intent.comparison);
     verifySuggestion(remote,intent.suggestion);
-    verifyPeople(base,data,remote);
+    verifyEditContext(base,data,remote);
     const {merged, conflicts, ambiguous, duplicates, repeatedExpenses, otherPaymentDate, counterpart}=mergeTrip(
       sharedData(base),data,sharedData(remote));
     if (conflicts.length) {
