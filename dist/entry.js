@@ -39,6 +39,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
         ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)}</span></button>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
+      ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
       ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
       <div class="participants">
         ${people.map(m=>`<label class="participant">
