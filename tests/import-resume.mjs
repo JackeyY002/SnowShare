@@ -8,7 +8,7 @@ import {sharedData} from '../dist/shared.js';
 import {BUILD_VERSION} from '../dist/version.js';
 const before=BUILD_VERSION.version==='2.5.4';
 await run(async()=>{
-  for(const mode of ['edit','delete','identity']){
+  for(const mode of ['edit','delete','identity','shared']){
     const use=await seedBooks('resume-'+mode,0);
     const p=await device('resume-'+mode,320);
     const original=demoState().trips[0],names=['原订 <第一晚>','周日','回程'];
@@ -29,6 +29,7 @@ await run(async()=>{
     const copy=(await use(path)).trip;
     if(mode==='edit')await use(path,'PUT',{trip:{...sharedData(copy),name:'另端已改，保留'},writeId:randomUUID(),revision:first.revision});
     if(mode==='delete')await use(path,'DELETE',{revision:first.revision});
+    if(mode==='shared')await use(path,'PATCH',{action:'invite',revision:first.revision});
     if(mode==='identity')await use(path,'PATCH',{action:'identity',member:'p3',revision:first.revision});
     await click(p,'#confirm-button');await ready(p);
     const remaining=(await use('books')).books;
@@ -44,6 +45,7 @@ await run(async()=>{
         if(book.id===first.id){
           assert.notEqual(mode,'delete');
           if(mode==='edit')assert.equal(t.name,'另端已改，保留');
+          else if(mode==='shared'){ assert(t.sync.shared);assert.match(await p.innerText('#modal'),/共享/); }
           else assert.equal(t.me,'p3');
         }else{
           assert(names.slice(1).some(n=>t.name===n+'（导入）'));

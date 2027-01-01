@@ -116,3 +116,25 @@ test('满额时先认出本账号变更过的同一副本，跳过后继续核�
   assert.equal((await request('books/'+first.id)).trip.name,'已改名');
   await assert.rejects(createTrip({...data.trips[0],id:randomUUID()}),e=>e.status===422);
 });
+
+test('再次导入保留已共享的副本，不把它作为私人旅程打开',async t=>{
+  const {account,data,flags}=await setup(t);
+  const saved=[];
+  await restoreBackup(account,data,row=>saved.push(row));
+  const original=saved[0],path='books/'+original.id;
+  const link=await request(path,'PATCH',{action:'invite',revision:original.sync.revision});
+  const owner=flags.id;
+  flags.id='second-reader';forgetAccount();await request('account');await request('account','POST',{nickname:'同车人'});
+  const member=original.members.find(m=>m.id!==original.me).id;
+  const join='join/'+original.id;
+  const options=await request(join,'GET',undefined,link.key);
+  await request(join,'POST',{member,revision:options.revision},link.key);
+  flags.id=owner;forgetAccount();await request('account');
+  const shared=(await request(path)).trip;assert(shared.sync.shared);assert(shared.sync.claimed.includes(member));
+  assert.deepEqual(sharedData(shared),sharedData(original));
+  const kept=[],skipped=[];
+  const active=await restoreBackup(account,data,row=>kept.push(row.id),n=>skipped.push(n));
+  assert.deepEqual(skipped,[1]);assert.deepEqual(kept,[saved[1].id]);
+  assert.notEqual(active,original.id);assert.equal((await request('books')).books.length,2);
+  assert.deepEqual((await request(path)).trip,shared);
+});

@@ -948,7 +948,7 @@ async function importJSON(file) {
     if (current!==profile) return;
     if (skipped.length) {
       openModal('已核对 '+(parsed.trips.length-skipped.length)+' 趟，跳过 '+skipped.length+' 趟','',
-        `<p>以下副本已变更或删除。已保留当前状态，没有覆盖或重新创建。</p>
+        `<p>以下副本已变更、共享或删除。已保留当前状态，没有覆盖或重新创建。</p>
          <ol id="import-skipped" class="migration-list">${skipped.map(row=>'<li value="'+row.index+'">'+esc(row.name)+'</li>').join('')}</ol>`,
         '<button class="button primary" data-action="close-modal">完成</button>');
       return;
