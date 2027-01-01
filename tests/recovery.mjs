@@ -282,6 +282,96 @@ async function reselectDuringDuplicate(host, guest, link) {
   await close(guest);
 }
 
+async function concurrentNickname(host, guest, link) {
+  await host.context().setOffline(true);
+  await host.waitForFunction(() => !navigator.onLine);
+  await action(host, 'manage-members');
+  await host.fill('#member-name', 'Mia');
+  await host.click('#add-member-form [type="submit"]');
+  await close(host);
+  await add(host, '离线停车', '9.00');
+  const offline = await active(host);
+  assert.deepEqual(offline.members.map(m => m.name), ['安', '博', 'Mia']);
+  assert.equal(offline.sync.base.members.length, 2);
+
+  assert.ok(link.startsWith(url + '#join='));
+  await guest.goto(link);
+  await guest.click('#join-other');
+  await guest.fill('#join-name', 'mIA');
+  await guest.click('#join-submit');
+  await guest.locator('#expenses-region').waitFor();
+  await synced(guest, 0, 2, 3);
+  const joined = await active(guest);
+  assert.deepEqual(joined.members.map(m => m.name), ['安', '博', 'mIA']);
+  assert.notEqual(joined.me, offline.members[2].id);
+  assert.equal(joined.me, joined.members[2].id);
+
+  await host.context().setOffline(false);
+  const warning = host.locator('#sync-warning:visible').filter({ hasText: /昵称|成员|名字|姓名|名单|重名/ });
+  await warning.waitFor();
+  assert.deepEqual((await active(host)).expenses, offline.expenses);
+  await warning.locator('[data-action="share"]').click();
+  await host.click('#resolve');
+  await host.locator('#modal').waitFor({ state: 'hidden' });
+  await synced(host, 0, joined.sync.revision, 3);
+  const trips = await host.evaluate(() => JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips);
+  assert.equal(trips.length, 2);
+  const copy = trips.find(t => !t.sync);
+  assert.deepEqual(copy.members, offline.members);
+  assert.deepEqual(copy.expenses, offline.expenses);
+  assert.deepEqual((await active(host)).members, joined.members);
+
+  // Verify the server itself before either device can replace the roster with a new expense.
+  const row = await db.prepare('SELECT body FROM shared_trips WHERE id=?').bind(joined.sync.room).first();
+  assert.deepEqual(JSON.parse(row.body).members, joined.members);
+  await add(host, '拼车', '90.00');
+  await synced(guest, 1, joined.sync.revision + 1, 3);
+  assert.deepEqual((await active(guest)).expenses[0].shares,
+    Object.fromEntries(joined.members.map(m => [m.id, 3000])));
+}
+
+async function staleRoster(host, guest, link) {
+  assert.ok(link.startsWith(url + '#join='));
+  await guest.goto(link);
+  const people = guest.locator('#join-people');
+  const bo = people.getByRole('button', { name: '博', exact: true });
+  await bo.waitFor();
+  const formerId = (await active(host)).members.find(m => m.name === '博').id;
+  assert.equal(await bo.getAttribute('data-join'), formerId);
+
+  await action(host, 'manage-members');
+  await host.click('[data-rename-member="' + formerId + '"]');
+  await host.fill('#rename-name', '晨');
+  await host.click('[type="submit"][form="rename-member-form"]');
+  await host.fill('#member-name', '博');
+  await host.click('#add-member-form [type="submit"]');
+  await close(host);
+  await synced(host, 0, 2, 3);
+  const updated = await active(host);
+  const newId = updated.members.find(m => m.name === '博').id;
+  assert.notEqual(newId, formerId);
+
+  // The original button still says 博 but its ID now belongs to 晨.
+  assert.equal(await bo.getAttribute('data-join'), formerId);
+  await bo.click();
+  const chen = people.getByRole('button', { name: '晨', exact: true });
+  await chen.waitFor();
+  assert.equal(await chen.getAttribute('data-join'), formerId);
+  assert.equal(await bo.getAttribute('data-join'), newId);
+  assert.equal(await guest.evaluate(() =>
+    JSON.parse(localStorage.getItem('snowshare-ledger-v1'))?.trips.length ?? 0), 0);
+  await bo.click();
+  await guest.locator('#expenses-region').waitFor();
+  assert.equal((await active(guest)).me, newId);
+  await action(guest, 'add-expense');
+  assert.equal(await guest.inputValue('#expense-payer'), newId);
+  await guest.fill('#expense-amount', '12.00');
+  await guest.click('[type="submit"][form="expense-form"]');
+  await guest.locator('#modal').waitFor({ state: 'hidden' });
+  await synced(host, 1, updated.sync.revision + 1, 3);
+  assert.equal((await active(host)).expenses[0].payer, newId);
+}
+
 async function lostDisconnect(host, guest, link) {
   await add(host, '晚餐', '32.50');
   await synced(host, 1, 2);
@@ -304,7 +394,7 @@ async function lostDisconnect(host, guest, link) {
   await rejectedLink(guest, link);
 }
 
-async function run(scenario) {
+async function run(scenario, { joinGuest = true } = {}) {
   const contexts = [];
   let errors = 0;
   try {
@@ -327,7 +417,7 @@ async function run(scenario) {
     await host.click('#start-share');
     const link = await host.inputValue('#invite-link');
     await close(host);
-    await join(guest, link, '博');
+    if (joinGuest) await join(guest, link, '博');
     await scenario(host, guest, link);
     assert.equal(errors, 0);
     console.log('PASS', scenario.name);
@@ -354,6 +444,7 @@ try {
   for (const scenario of [
     lostWrite, delayedWrite, rejoin, rejoinWithOfflineExpenses, reselectDuringDuplicate, lostDisconnect,
   ]) await run(scenario);
+  for (const scenario of [concurrentNickname, staleRoster]) await run(scenario, { joinGuest: false });
 } finally {
   try { await browser?.close(); } finally {
     const closed = new Promise(resolve => server.close(resolve));

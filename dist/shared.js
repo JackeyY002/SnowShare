@@ -33,6 +33,18 @@ export function mergeTrip(base, local, remote) {
       if (best) merged[key].push(best);
     }
   }
+  // Independent additions or renames can collide even if each roster was valid.
+  // Never combine the identities or change existing splits on our own.
+  const beforeNames=new Map(base.members.map(m=>[m.id,nicknameKey(m.name)]));
+  const names=new Map();
+  for (const m of merged.members) {
+    const key=nicknameKey(m.name), other=names.get(key);
+    if (other && (beforeNames.get(m.id)!==key || beforeNames.get(other)!==key)) {
+      conflicts.push('同行人重名');
+      break;
+    }
+    names.set(key,m.id);
+  }
   // The payer and recipient can independently confirm a single real-world transfer.
   // Items with a common ID are already accounted for, even after a lost response.
   function separateAdds(key) {

@@ -242,6 +242,36 @@ try {
   await Promise.all([submitNew(left, '可可', previous), submitNew(right, '林雪', previous)]);
   await Promise.all([host, early, late, left, right].map(p =>
     waitForRoster(p, [...roster, '可可', '林雪'], previous)));
+
+  // Both devices start with no matching name. Either spelling can win the race.
+  phase = 'concurrent-same-name';
+  const contenders = await Promise.all([device(), device()]);
+  const spellings = ['Nora', 'nORA'];
+  await Promise.all(contenders.map(async (p, i) => {
+    await p.goto(link);
+    await p.locator('#join-people').waitFor();
+    assert.equal(await p.locator('#join-people').getByRole('button', { name: /^nora$/i }).count(), 0);
+    await p.click('#join-other');
+    await p.fill('#join-name', spellings[i]);
+  }));
+  await Promise.all(contenders.map(p => p.click('#join-submit')));
+  const accepted = await Promise.all(contenders.map(async p => {
+    await p.locator('#expenses-region:visible, #modal[open] #form-error:visible').waitFor();
+    return p.locator('#expenses-region').isVisible();
+  }));
+  assert.equal(accepted.filter(Boolean).length, 1);
+  const winner = accepted.indexOf(true);
+  const chosen = spellings[winner];
+  const member = await opened(contenders[winner], chosen);
+  const retry = contenders[1 - winner];
+  assert.match(await retry.innerText('#modal #form-error'), /名单|昵称/);
+  assert.ok(await retry.evaluate(() => !JSON.parse(localStorage.getItem('snowshare-ledger-v1'))?.trips.length));
+  const matching = retry.locator('#join-people').getByRole('button', { name: /^nora$/i });
+  assert.equal(await matching.count(), 1);
+  await matching.click();
+  assert.equal((await opened(retry, chosen)).me, member.me);
+  await Promise.all([host, ...contenders].map(p =>
+    waitForRoster(p, [...roster, '可可', '林雪', chosen], previous)));
   assert.equal(errors, 0);
   console.log('PASS journeys, invitations, identity, concurrent joins');
 } catch (error) {

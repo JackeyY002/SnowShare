@@ -1,6 +1,6 @@
 // Run in test_main after npm run build. Requires local Chrome and playwright-core
 // (npm install --no-save --prefix .cache/browser playwright-core).
-// node tests/browser.mjs [create|split|legacy|storage|backup|mobile ...] [--screenshots]
+// node tests/browser.mjs [create|split|legacy|storage|tabs|backup|mobile ...] [--screenshots]
 // CHROME_PATH and PLAYWRIGHT_CORE_PATH can point to another Chrome binary and package.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const key = 'snowshare-ledger-v1';
-const scenarios = { create, split, legacy, storage, backup, mobile };
+const scenarios = { create, split, legacy, storage, tabs, backup, mobile };
 const args = process.argv.slice(2);
 const capture = args.includes('--screenshots');
 const names = args.filter(arg => arg !== '--screenshots');
@@ -101,6 +101,59 @@ async function storage(run) {
     assert.ok(['b', 'c'].includes(payments[0].from));
     assert.equal(await page.locator('[data-undo-transfer]').count(), 1);
     assert.match(await page.innerText('#main'), /0\.75/, '分次付款后应保留未付的 0.75 元');
+  });
+}
+
+async function tabs(run) {
+  const a = trip('east', '东坡周末', [expense('east-stay', '东坡住宿')]);
+  const b = trip('west', '西坡周末', [expense('west-stay', '西坡住宿')]);
+  b.me = 'b';
+  b.transfers.push({ id: 'paid', from: 'b', to: 'a', amount: 125, date: '2027-01-03' });
+  const archive = trip('archive', '上个雪季');
+  // The harness opens the last trip (A). Both tabs share storage, but each owns its view.
+  await run(book(archive, b, a), async first => {
+    await startExpense(first, '东坡接驳', '18.01');
+    const second = await first.context().newPage();
+    second.setDefaultTimeout(5000);
+    const errors = [];
+    second.on('pageerror', err => errors.push(err.message));
+    try {
+      await second.goto(new URL('/', first.url()).href);
+      await second.locator('#journeys').waitFor();
+      await openJourney(second, b.id);
+      await startExpense(second, '西坡停车', '24.02');
+      await submitExpense(second);
+      const afterB = await saved(second);
+      const parking = afterB.trips.find(t => t.id === b.id).expenses.find(e => e.title === '西坡停车');
+      assert.ok(parking?.id);
+      assert.equal(parking.amount, 2402);
+      assert.equal(parking.payer, b.me);
+      assert.deepEqual(parking.shares, { a: 801, b: 801, c: 800 });
+      const west = { ...b, expenses: [...b.expenses, parking] };
+      assert.deepEqual(afterB.trips, [archive, west, a], '第二页保存时不得提前写入第一页的草稿');
+
+      await first.bringToFront();
+      assert.equal(await first.inputValue('#modal[open] #expense-title'), '东坡接驳');
+      assert.equal(await first.inputValue('#expense-amount'), '18.01');
+      assert.equal(await first.inputValue('#expense-payer'), a.me);
+      await submitExpense(first);
+      const afterA = await saved(first);
+      const shuttle = afterA.trips.find(t => t.id === a.id).expenses.find(e => e.title === '东坡接驳');
+      assert.ok(shuttle?.id);
+      assert.equal(shuttle.amount, 1801);
+      assert.equal(shuttle.payer, a.me);
+      assert.deepEqual(shuttle.shares, { a: 601, b: 600, c: 600 });
+      const east = { ...a, expenses: [...a.expenses, shuttle] };
+      assert.deepEqual(afterA.trips, [archive, west, east], '两笔各记一次，保留旧费用、转账及其他旅程');
+
+      for (const [page, own, other] of [[first, shuttle, parking], [second, parking, shuttle]]) {
+        await page.reload();
+        const list = await page.innerText('#expenses-region');
+        assert.ok(list.includes(own.title) && !list.includes(other.title), '刷新后仍显示各自的旅程');
+        assert.deepEqual((await saved(page)).trips, afterA.trips);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await second.close(); }
   });
 }
 

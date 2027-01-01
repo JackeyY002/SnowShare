@@ -3,7 +3,7 @@ import { openEntry } from './entry.js';
 import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate, validateState, demoState } from './ledger.js';
 
 import { STORAGE_KEY, persist, planImport, readBackup, exportBackup } from './storage.js';
-import { nicknameKey } from './shared.js';
+import { nicknameKey, same } from './shared.js';
 import { setupSharing } from './sync.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -64,18 +64,37 @@ function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
-function commit(mutator, { recovery = false, fromSync = false, silent = false } = {}) {
+function commit(mutator, { recovery = false, fromSync = false, silent = false, editing } = {}) {
   if (corruptRaw !== null && !recovery) throw new Error('请先下载原始备份，并导入有效账本，以免覆盖原有数据。');
-  const next = structuredClone(state);
+  let base=state, snapshot=rawSnapshot;
+  if (editing) {
+    // Another tab may have worked on a different trip while this form was open.
+    // Use its newer snapshot only if the whole trip being edited is unchanged.
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if (raw!==snapshot && raw) {
+      const fresh=readLocal(raw);
+      if (same(editing,fresh.trips.find(t=>t.id===editing.id))) {
+        base=fresh;
+        snapshot=raw;
+      }
+    }
+  }
+  const next = structuredClone(base);
   mutator(next);
-  rawSnapshot = persist(next, rawSnapshot);
+  rawSnapshot = persist(next, snapshot);
   storageWarning = '';
   corruptRaw = null;
   state = next;
   if (!silent) render();
   if(!fromSync) sharing.queue();
 }
-const updateTrip = mutator => commit(s => mutator(s.trips.find(t => t.id === trip().id)));
+function updateTrip(mutator) {
+  const editing=trip();
+  commit(s=>{
+    s.active=editing.id;
+    mutator(s.trips.find(t=>t.id===editing.id));
+  },{editing});
+}
 
 // The illustration stays outside the controls and works offline.
 function alpineScene() {
@@ -173,7 +192,7 @@ function ledgerHeader(t) {
       </div>
       <button class="member-link" data-action="manage-members" aria-label="管理成员，${t.members.length} 人">
         <span class="member-tags">${names}</span>
-        <span class="more-members">${icon('plus')}<span>${t.members.length} 人</span></span>
+        <span class="more-members"><span>共 ${t.members.length} 人</span>${icon('plus')}</span>
       </button>
     </section>`;
 }
@@ -205,7 +224,7 @@ function expenses(t) {
   return `<section id="expenses-region" aria-label="支出明细">
     ${rows.length ? `<div class="totals"><span>总支出 <strong>${money(total(t))}</strong></span>
       <button data-bill="${t.me}">我的分摊 <strong>${money(mine.owed)}</strong></button></div>${list}`
-      : `<div class="empty">${icon('receipt')}<h2>还没有支出</h2><p>${t.members.length===1?'可以先记自己的，或点上方 ＋ 添加同行朋友。':'记下第一笔，默认大家平分。'}</p></div>`}
+      : `<div class="empty">${icon('receipt')}<h2>还没有支出</h2><p>${t.members.length===1?'现在记账只算你。<br>要和朋友平分，先点姓名旁的 ＋ 添加同行人。':'记下第一笔，默认大家平分。'}</p></div>`}
   </section>`;
 }
 
@@ -517,7 +536,7 @@ function download(name, content, mime) {
   const url=URL.createObjectURL(new Blob([content],{type:mime})), link=document.createElement('a');
   link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function exportJSON() { download(`雪伴账本-${today()}.json`,exportBackup(state),'application/json;charset=utf-8');notify('备份已导出，请妥善保存'); }
+function exportJSON() { download(`雪伴账本-${today()}.json`,exportBackup({...state,active:trip().id}),'application/json;charset=utf-8');notify('备份已导出，请妥善保存'); }
 function exportCSV() {
   const t=trip();
   const cell=value=>{let s=String(value);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
