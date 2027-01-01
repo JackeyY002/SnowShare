@@ -346,3 +346,7 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .add-member {flex-wrap:wrap}
   .add-member input {flex-basis:100%}
 }
+
+.receipt-people {max-width:100%;overflow-wrap:anywhere}
+.txn-title .receipt-tag {color:var(--blue);font-weight:600}
+.expense-row[data-reconciled] {background:var(--blue-soft);border-radius:12px;scroll-margin-block:5rem}
