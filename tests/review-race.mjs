@@ -23,13 +23,12 @@ await run(async()=>{
     await p.fill('#transfer-amount','40');
   }
   await click(a,'#confirm-button');await modalClosed(a);
-  const pending=b.waitForEvent('dialog');
-  const send=b.locator('#confirm-button').click();
-  const choice=await pending;assert.match(choice.message(),/40\.00/);
+  await click(b,'#confirm-button');await b.waitForSelector('#compare-existing');
+  assert.match(await b.innerText('#modal'),/40\.00/);await shot(b,'compare-payment');
   await latest(c,id);await net(c,[0,0,0]);
   await click(c,'[data-undo-transfer]');await click(c,'#confirm-button');await modalClosed(c);
   await net(c,[4000,-4000,0]);
-  await choice.dismiss();await send;await ready(b);
+  await click(b,'#compare-existing');await ready(b);
   if(before) {
     await modalClosed(b);
     console.log('BEFORE original reversed, comparison discarded pending input, toast',await b.innerText('#toast'));

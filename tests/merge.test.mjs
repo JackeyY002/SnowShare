@@ -110,3 +110,21 @@ test('第一笔已有共同 ID，只有双方各自登记的第二笔等额付�
   assert.deepEqual(once, theirs.transfers);
   assert.deepEqual(settlementPlan({ ...base, transfers: once }), []);
 });
+
+test('仅在同日、同金额、同付款人且逐人份额相同的并发新增中核对默认标题与规范化名称',()=>{
+  const {base}=installments();
+  const origin=base.expenses[0];
+  const newRow=title=>({...origin,title,id:randomUUID()});
+  const book=(...added)=>({...base,expenses:[origin,...added]});
+  for (const [a,b] of [['支出','加油'],['加油','支出'],[' Gas ','ＧＡＳ'],['支出','支出']]){
+    const mine=newRow(a),other=newRow(b);
+    const result=mergeTrip(base,book(mine),book(other));
+    assert.equal(result.counterpart.id,other.id);assert.deepEqual(result.repeatedExpenses,[mine]);
+    assert.deepEqual(result.conflicts,['疑似重复支出']);
+    assert(!mergeTrip(base,book(mine),book({...other,date:base.end})).conflicts.length);
+    assert(!mergeTrip(base,book(mine),book({...other,kind:'refund'})).conflicts.length);
+    assert(!mergeTrip(base,book(mine),book({...other,payer:base.members[1].id})).conflicts.length);
+  }
+  assert(mergeTrip(base,book(newRow('支出')),book(newRow('停车'),newRow('住宿'))).ambiguous);
+  assert(!mergeTrip(base,book(newRow('停车')),book(newRow('高过路费'))).conflicts.length);
+});

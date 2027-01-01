@@ -25,13 +25,13 @@ export async function checkDoublePayment(source,keep){
     await p.fill('#transfer-amount','40');
   }
   await click(a,'#confirm-button');await modalClosed(a);
-  const dialog=w.waitForEvent('dialog');
-  const submit=w.locator('#confirm-button').click();
-  const choice=await dialog;assert.match(choice.message(),/40\.00/);
+  await click(w,'#confirm-button');
+  await w.waitForSelector('#compare-both');
+  assert.match(await w.innerText('#modal'),/40\.00/);
   await latest(r,id);
   await expense(r,'10','核对期间新增',null,[1,4]);await save(r);
-  if(keep)await choice.accept();else await choice.dismiss();
-  await submit;await modalClosed(w);await ready(w);
+  await click(w,keep?'#compare-both':'#compare-existing');
+  await modalClosed(w);await ready(w);
   for(const p of [a,w,r]){
     const t=await latest(p,id);
     assert.equal(t.expenses.length,7);

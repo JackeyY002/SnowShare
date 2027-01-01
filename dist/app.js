@@ -58,6 +58,7 @@ function notify(message) {
 }
 function showFailure(err) {
   if (err.status===401) return;
+  if (err.comparison) return compareRecord(err.comparison);
   if (err.status===404 && viewId && screen==='ready') {
     closeModal();
     removeJourney(viewId);
@@ -111,7 +112,7 @@ function applyTrip(t) {
 async function updateTrip(mutator) {
   const current=trip(), next=structuredClone(current);
   mutator(next);
-  const updated = await saveTrip(current,next,intent);
+  const updated = await saveTrip(current,next,intent,true);
   applyTrip(updated);
   if (intent.reviewed) notify('已核对云端，显示最新记录。没有重复提交。');
   return !intent.reviewed;
@@ -756,24 +757,59 @@ function deleteExpense(id) {
   if (intent.pending) return formError('上次保存结果待核对。请先核对再删除。');
   const item=trip().expenses.find(e=>e.id===id);
   if (!item) return;
-  // Hold the original nodes, event handlers and split selection in memory
-  // while confirming. Dismissing the prompt must not discard an unsaved edit.
-  const modal=$('#modal'), nodes=Array.from(modal.childNodes);
-  const positions=['.modal-body','.participants'].map(selector=>[$(selector),$(selector)?.scrollTop]);
-  const originalIntent=intent, dirty=edited;
+  const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(person(item.payer).name)}${verb} ${money(item.amount)}</span>`,
     '将删除已保存的记录。'+esc(entries.balanceChange?.(trip().members,item,null,money)),'确认删除',
     ()=>updateTrip(t=>t.expenses=t.expenses.filter(e=>e.id!==id)));
-  returnToEditor={dirty,restore(){
+  returnToEditor=editor;
+}
+
+// Suspend only the open form. Neither an account switch nor a lost journey
+// can revive a detached editor after closeModal has cleared returnToEditor.
+function holdEditor(focus) {
+  const modal=$('#modal'), nodes=Array.from(modal.childNodes);
+  const positions=['.modal-body','.participants'].map(selector=>[$(selector),$(selector)?.scrollTop]);
+  const originalIntent=intent, dirty=edited;
+  return {dirty,restore(){
     modal.replaceChildren(...nodes);
+    const form=modal.querySelector('form');
+    if(form)form.inert=false;
     intent=originalIntent;
     edited=dirty;
     for (const [element,top] of positions) if (element) element.scrollTop=top;
-    $('[data-delete-expense]').focus({preventScroll:true});
+    $(focus)?.focus({preventScroll:true});
     refresh();
   }};
+}
+
+function compareRecord(comparison) {
+  const {field,row,local}=comparison;
+  const transfer=field==='transfers';
+  const editor=holdEditor(transfer?'#transfer-amount':'#expense-amount');
+  const heading=transfer?'转账重复了吗？':'是同一笔吗？';
+  const who=transfer?person(local.from).name+' → '+person(local.to).name:
+    person(local.payer).name+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
+  const label=e=>esc(e.date+(transfer?'':' · '+e.title));
+  openModal(heading,'',`<div class="compare-rows">
+    <strong>${money(local.amount)} · ${esc(who)}</strong>
+    <p>已有记录　${label(row)}</p><p>这次输入　${label(local)}</p>
+    <small>相同的${transfer?'转账双方和金额':'付款人、金额和每人份额'}。若只有一笔，请保留已有记录。</small>
+    <button id="compare-existing" class="button primary">只留已有一笔</button>
+    <button id="compare-both" class="button">确有两笔，都保留</button>
+    <button class="text-button" data-action="close-modal">返回修改</button>
+    </div>`);
+  returnToEditor=editor;
+  const decide=keep=>{
+    if(saving || returnToEditor!==editor)return;
+    returnToEditor=null;
+    editor.restore();
+    intent.comparison={...comparison,keep};
+    $(transfer?'#confirm-button':'.save-expense').click();
+  };
+  $('#compare-existing').onclick=()=>decide(false);
+  $('#compare-both').onclick=()=>decide(true);
 }
 
 function confirmSettlement(index) {
