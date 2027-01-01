@@ -237,3 +237,106 @@ test('云端上限按账号计算，满额可核对原创建，不可加入第 1
   await a('books/'+randomUUID(),'POST',{...input,trip:huge},400);
   assert.equal((await a('books')).books.length,1);
 });
+
+test('发起人只释放 12 人中的一个绑定，保存账本、回执、其余十人和别团',async t=>{
+  const {a,b,c,path,join,trip,invite,actor}=await create(t);
+  const writeId=randomUUID();
+  for(let i=7;i<=12;i++)trip.members.push({id:'p'+i,name:'团友'+i});
+  await a(path,'PUT',{trip,writeId,revision:1});
+  const key=await invite(2);
+  const peers=[b,c];
+  for(let i=4;i<=12;i++)peers.push(await actor('peer'+i));
+  for(const [i,p] of peers.entries()) await p(join,'POST',{revision:i+3,member:'p'+(i+2)},200,key);
+  const outsider=await actor('other');
+  const extra='books/'+randomUUID();
+  await b(extra,'POST',{trip,me:'p2'},201);
+  const base=(await a(path)).trip;
+  const revoke={action:'revoke',revision:14,member:'p2'};
+  assert.equal(base.sync.claimed.length,12);
+  assert.equal((await a(path,'GET',undefined,200,key)).inviteValid,true);
+  assert.equal((await c(path,'GET',undefined,200,key)).inviteValid,undefined);
+  assert.equal((await c(path)).trip.sync.canRevoke,undefined);
+  await outsider(path,'PATCH',revoke,404);
+  await b(path,'PATCH',revoke,404);
+  await a(path,'PATCH',{...revoke,member:'p1'},409);
+  await a(path,'PATCH',{...revoke,member:'unrelated'},409);
+  await a(extra,'PATCH',revoke,404);
+  assert.deepEqual((await a(path)).trip,base);
+  const lead2=await actor('Anna');
+  await a(path,'PATCH',revoke);
+  await lead2(path,'PATCH',revoke,409);
+  const after=await a(path,'GET',undefined,200,{...key,'x-snowshare-write':writeId});
+  assert.equal(after.applied,true);
+  assert.equal(after.inviteValid,false);
+  assert.equal(after.trip.sync.revision,15);
+  assert.equal(after.trip.sync.claimed.length,11);
+  assert.deepEqual(sharedData(after.trip),sharedData(base));
+  await b(path,'GET',undefined,404);
+  await b(path,'PUT',{revision:15,trip,writeId},404);
+  assert.equal((await b(extra)).trip.me,'p2');
+  await outsider(join,'GET',undefined,404,key);
+  await b(join,'POST',{revision:15,member:'p2'},404,key);
+  for (const [i,p] of peers.entries()) if(i){
+    const actual=(await p(path)).trip;
+    assert.equal(actual.me,'p'+(i+2));
+    assert.deepEqual(sharedData(actual),sharedData(base));
+    assert.equal((await p(join,'GET',undefined,200,key)).joined,true);
+  }
+  const updated=await invite(15);
+  assert.deepEqual((await outsider(join,'GET',undefined,200,updated)).members,[trip.members[1]]);
+  await outsider(join,'POST',{revision:15,member:'p2'},200,updated);
+  await lead2(path,'PATCH',{...revoke,revision:15},409);
+  assert.equal((await outsider(path)).trip.me,'p2');
+  assert.deepEqual(sharedData((await a(path)).trip),sharedData(base));
+});
+
+test('换人抢先提交、旧版零行更新、批事务第二句失败均不得撤销新绑定',async t=>{
+  const {a,b,c,path,join,invite,db,actor}=await create(t);
+  const key=await invite();
+  await b(join,'POST',{revision:2,member:'p2'},200,key);
+  const revoke={revision:3,member:'p2',action:'revoke'};
+  const batch=db.batch.bind(db);
+  // Simulate an interleaving after authorization but before the conditional batch.
+  db.batch=async statements=>{
+    db.batch=batch;
+    await b(path,'PATCH',{revision:3,action:'identity',member:'p3'});
+    await c(join,'POST',{revision:4,member:'p2'},200,key);
+    return batch(statements);
+  };
+  await a(path,'PATCH',revoke,409);
+  assert.equal((await b(path)).trip.me,'p3');
+  assert.equal((await c(path)).trip.me,'p2');
+  const before=(await a(path)).trip;
+  const retry={...revoke,revision:5};
+  // A database rejection after the seed update must roll the update back.
+  db.batch=statements=>batch([statements[0],{run(){throw new Error('synthetic abort');}}]);
+  await assert.rejects(a(path,'PATCH',retry),/synthetic abort/);
+  db.batch=batch;
+  assert.deepEqual((await a(path)).trip,before);
+  const watcher=await actor('watch');
+  await watcher(join,'GET',undefined,200,key);
+  await a(path,'PATCH',retry);
+  await c(path,'GET',undefined,404);
+  await watcher(join,'GET',undefined,404,key);
+  await a(path,'PATCH',{...retry,revision:6},409);
+  assert.equal((await a(path)).trip.sync.revision,6);
+});
+
+test('两位互选后退出、换回和重入，发起人也能改回，旧账逐笔不动',async t=>{
+  const {a,b,c,path,join,invite}=await create(t);
+  const key=await invite();
+  await b(join,'POST',{revision:2,member:'p3'},200,key);
+  await c(join,'POST',{revision:3,member:'p2'},200,key);
+  const before=sharedData((await a(path)).trip);
+  await b(path,'PATCH',{revision:4,action:'identity',member:'p2'},409);
+  await b(path,'PATCH',{revision:4,action:'leave'});
+  await c(path,'PATCH',{revision:5,action:'identity',member:'p3'});
+  await b(join,'POST',{revision:6,member:'p2'},200,key);
+  await a(path,'PATCH',{revision:7,action:'leave'},404);
+  await a(path,'PATCH',{revision:7,action:'identity',member:'p4'});
+  await a(path,'PATCH',{revision:8,action:'identity',member:'p1'});
+  for(const [i,account] of [a,b,c].entries()){
+    const actual=(await account(path)).trip;
+    assert.equal(actual.me,'p'+(i+1));assert.deepEqual(sharedData(actual),before);
+  }
+});

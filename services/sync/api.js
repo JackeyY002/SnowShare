@@ -121,15 +121,17 @@ export async function handleApi(request, db) {
     if (prior?.body === body) return reply({id});
     return await canJoin() ? stale() : full();
   }
-  const own = 'SELECT j.*, a.member AS me FROM journeys j JOIN journey_access a ON a.journey=j.id WHERE j.id=? AND a.account=?';
+  // Read the claimed names and the version from the same database snapshot.
+  const roster = '(SELECT json_group_array(member) FROM journey_access WHERE journey=j.id) AS claimed';
+  const own = 'SELECT j.*, a.member AS me, '+roster+' FROM journeys j JOIN journey_access a ON a.journey=j.id WHERE j.id=? AND a.account=?';
   const row = await query(own,id,account).first();
   const inviteKey = seed => digest('link/' + id + '/' + seed);
   if (kind === 'join') {
     if (row) return reply({joined:true,id});
-    const entry = await query('SELECT body,revision,invite FROM journeys WHERE id=?',id).first();
+    const entry = await query('SELECT body,revision,invite,'+roster+' FROM journeys j WHERE id=?',id).first();
     if (!entry?.invite || !key || await inviteKey(entry.invite) !== key) return missing();
     const data = sharedData(JSON.parse(entry.body));
-    const claimed = (await query('SELECT member FROM journey_access WHERE journey=?',id).all()).results.map(r=>r.member);
+    const claimed = JSON.parse(entry.claimed);
     if (method === 'GET') return reply({name:data.name,revision:entry.revision,members:data.members.filter(m=>!claimed.includes(m.id))});
     if (method !== 'POST' || entry.revision !== input.revision) return stale();
     if (!await canJoin()) return full();
@@ -157,11 +159,13 @@ export async function handleApi(request, db) {
   if (!row) return missing();
   const owner = row.owner === account;
   const prior = JSON.parse(row.body);
-  const claimed = (await query('SELECT member FROM journey_access WHERE journey=?',id).all()).results.map(r=>r.member);
+  const claimed = JSON.parse(row.claimed);
   if (method === 'GET') {
     const attempt = headers.get('x-snowshare-write');
     return reply({trip:{id, ...sharedData(prior), me:row.me,
-      sync:{owner,shared:!!row.invite,revision:row.revision,modified:row.modified,claimed}},
+      sync:{owner,shared:!!row.invite,revision:row.revision,modified:row.modified,claimed,
+        ...(owner?{canRevoke:true}:{})}},
+      ...(owner && key ? {inviteValid:!!row.invite && await inviteKey(row.invite)===key} : {}),
       ...(attempt ? {applied:Object.values(prior.receipts || {}).includes(attempt)} : {})});
   }
   if (method === 'PUT' && uuidPattern.test(input.writeId) && Object.values(prior.receipts || {}).includes(input.writeId)) {
@@ -198,7 +202,26 @@ export async function handleApi(request, db) {
     const [updated] = await db.batch([edit, query('UPDATE journeys SET revision=revision+1,modified=? WHERE id=? AND revision=?',now,id,rev)]);
     return changed(updated) ? reply({id}) : stale();
   }
-  if (!owner || !['invite','rotate','stop'].includes(action)) return missing();
+  if (!owner) return missing();
+  if (action==='revoke') {
+    const target=input.member;
+    if (!row.invite || target===row.me || !claimed.includes(target)) return stale();
+    // The unique (journey, member) row cannot change between these statements.
+    // A stale first statement changes zero rows. Only this transaction's fresh
+    // invite seed can unlock the delete, never a successor at the next revision.
+    const next=crypto.randomUUID()+crypto.randomUUID();
+    const [advanced,removed]=await db.batch([
+      query(`UPDATE journeys SET invite=?, revision=revision+1, modified=?
+        WHERE id=? AND owner=? AND revision=? AND invite IS NOT NULL
+        AND EXISTS(SELECT 1 FROM journey_access WHERE journey=? AND member=? AND account<>?)`,
+        next,now,id,account,rev,id,target,account),
+      query(`DELETE FROM journey_access WHERE journey=? AND member=? AND account<>?
+        AND EXISTS(SELECT 1 FROM journeys WHERE id=? AND owner=? AND revision=? AND invite=?)`,
+        id,target,account,id,account,rev+1,next)
+    ]);
+    return changed(advanced) && changed(removed) ? reply({id}) : stale();
+  }
+  if (!['invite','rotate','stop'].includes(action)) return missing();
   if (action === 'invite' && row.invite) return reply({key:await inviteKey(row.invite)});
   const seed = action === 'stop' ? null : crypto.randomUUID()+crypto.randomUUID();
   const statements = [];
