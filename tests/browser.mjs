@@ -1,6 +1,6 @@
 // Run in test_main after npm run build. Requires local Chrome and playwright-core
 // (npm install --no-save --prefix .cache/browser playwright-core).
-// node tests/browser.mjs [storage|filters|split|backup|mobile ...] [--screenshots]
+// node tests/browser.mjs [create|split|legacy|storage|backup|mobile ...] [--screenshots]
 // CHROME_PATH and PLAYWRIGHT_CORE_PATH can point to another Chrome binary and package.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const key = 'snowshare-ledger-v1';
-const scenarios = { storage, filters, split, backup, mobile };
+const scenarios = { create, split, legacy, storage, backup, mobile };
 const args = process.argv.slice(2);
 const capture = args.includes('--screenshots');
 const names = args.filter(arg => arg !== '--screenshots');
@@ -38,10 +38,12 @@ const active = data => data.trips.find(t => t.id === data.active);
 const click = (page, selector) => page.locator(selector).first().click();
 const action = (page, name) => click(page, '[data-action="' + name + '"]');
 const confirm = page => click(page, '#confirm-button');
+const tab = (page, name) => page.locator('#main [data-page="' + name + '"]').click();
+const entries = page => page.locator('#expenses-region [data-edit-expense]');
 
 async function storage(run) {
   await run(book(trip()), async page => {
-    await click(page, '.sidebar [data-page="settlements"]');
+    await tab(page, 'settlements');
     await click(page, '[data-settle]');
     await page.fill('#transfer-amount', '1.25');
     const before = await saved(page);
@@ -65,7 +67,7 @@ async function storage(run) {
     await confirm(page);
     await page.locator('#modal').waitFor({ state: 'hidden' });
     await page.reload();
-    await click(page, '.sidebar [data-page="settlements"]');
+    await tab(page, 'settlements');
     const payments = active(await saved(page)).transfers;
     assert.equal(payments.length, 1, '原弹窗重试只记一笔');
     assert.equal(payments[0].amount, 125);
@@ -76,28 +78,52 @@ async function storage(run) {
   });
 }
 
-async function filters(run) {
-  const rows = Array.from({ length: 7 }, (_, i) => expense('e' + i, '松林住宿 ' + i));
-  rows.push(expense('lunch', '松林午餐', 'food'), expense('other', '别处住宿'));
-  await run(book(trip('filter', '筛选行程', rows)), async page => {
-    const region = page.locator('#expenses-region');
-    await region.locator('[data-filter="stay"]').click();
-    await region.locator('#expense-search').fill('松林');
-    const summary = (await region.locator('.panel-foot').innerText()).replace(/\s/g, '');
-    assert.match(summary, /7笔/);
-    assert.match(summary, /42\.00/, '七笔各 6 元应合计 42 元，不能仅统计前六笔');
-    await region.locator('[data-page="expenses"]').click();
-    assert.equal(await region.locator('#expense-search').inputValue(), '松林');
-    assert.equal(await region.locator('[data-filter="stay"]').getAttribute('aria-pressed'), 'true');
-    const visibleIds = await region.locator('[data-edit-expense]').evaluateAll(els =>
-      [...new Set(els.filter(el => el.getClientRects().length).map(el => el.dataset.editExpense))].sort());
-    assert.deepEqual(visibleIds, rows.slice(0, 7).map(e => e.id), '查看全部应继承分类和搜索');
+async function create(run) {
+  await run(null, async page => {
+    const form = page.locator('#main #trip-form');
+    assert.ok(await form.isVisible(), '第一次打开应直接输入同行者名字');
+    assert.equal(await entries(page).count(), 0);
+    const names = ['雪松', '山茶', '木棉'];
+    await form.locator('#trip-members').fill(names.join(', '));
+    await page.locator('#create-trip').click();
+    await page.locator('#expenses-region').waitFor();
+    const state = await saved(page);
+    assert.equal(state.trips.length, 1, '新建账本不应额外生成示例行程');
+    const current = active(state);
+    assert.deepEqual(current.members.map(m => m.name), names);
+    assert.equal(current.me, current.members[0].id);
+    assert.equal(current.expenses.length, 0);
+    const tabs = await page.locator('#main [data-page]').evaluateAll(els => els.map(el => el.dataset.page));
+    assert.deepEqual(tabs.sort(), ['overview', 'settlements']);
+    assert.equal(await page.locator('[data-action="add-expense"]:visible').count(), 1);
+    assert.equal(await page.locator('#main [data-filter]:visible, #expense-search:visible').count(), 0);
+
+    const title = '停车 & 热茶 · 2 杯 #7';
+    await startExpense(page, title, '8.00');
+    await submitExpense(page);
+    await page.reload();
+    assert.equal(await entries(page).count(), 1);
+    assert.ok((await page.innerText('#expenses-region')).includes(title));
+    const [entry] = active(await saved(page)).expenses;
+    assert.equal(entry.amount, 800);
+    assert.equal(entry.title, title);
+    assert.equal(entry.payer, current.me);
+
+    await entries(page).first().click();
+    assert.equal(await page.inputValue('#expense-title'), title);
+    await page.fill('#expense-title', '停车 & 热茶 · 已核对');
+    await submitExpense(page);
+    const updated = active(await saved(page)).expenses;
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].id, entry.id);
+    assert.equal(updated[0].title, '停车 & 热茶 · 已核对');
+    assert.deepEqual(updated[0].shares, entry.shares);
   });
 }
 
 async function startExpense(page, title, amount) {
   await action(page, 'add-expense');
-  await page.fill('#expense-title', title);
+  if (title) await page.fill('#expense-title', title);
   await page.fill('#expense-amount', amount);
 }
 
@@ -107,33 +133,72 @@ async function submitExpense(page) {
 }
 
 async function split(run) {
-  await run(book(trip('shares', '三人同行', [])), async page => {
-    async function checkAmounts(expected) {
-      for (const [id, amount] of Object.entries(expected)) {
-        const el = page.locator('[data-share="' + id + '"]');
-        assert.ok(await el.isVisible(), id + ' 的分摊金额必须可见');
-        assert.equal((await el.innerText()).replace(/[^0-9.]/g, ''), (amount / 100).toFixed(2));
-      }
-    }
-    const equal = { a: 34, b: 33, c: 33 };
-    await startExpense(page, '储物柜', '1.00');
-    await checkAmounts(equal);
-    await click(page, '[data-participant="a"]');
-    assert.equal(await page.isChecked('[data-participant="a"]'), false);
-    await click(page, '[data-participant="a"]');
-    await checkAmounts(equal);
+  const initial = trip('shares', '三人同行', []);
+  initial.me = 'b';
+  await run(book(initial), async page => {
+    const form = page.locator('#expense-form');
+    const person = name => form.locator('label.participant').filter({ hasText: name });
+    const checkbox = id => form.locator('input[name="participant"][value="' + id + '"]');
+    await startExpense(page, '', '1.00');
+    assert.equal(await page.inputValue('#expense-title'), '');
+    assert.equal(await page.inputValue('#expense-payer'), 'b', '默认垫付人为当前身份');
+    assert.equal(await form.locator('input[name="participant"]:checked').count(), 3);
+    assert.equal(await form.locator('#expense-category:visible, [data-mode]:visible, [data-kind]:visible').count(), 0);
+    await person('雪松').click();
+    assert.equal(await checkbox('a').isChecked(), false);
+    await person('雪松').click();
+    assert.equal(await checkbox('a').isChecked(), true);
     await submitExpense(page);
-    await startExpense(page, '按份住宿', '10.01');
-    await click(page, '[data-mode="weights"]');
-    await page.fill('[data-share-input="a"]', '2');
-    const weighted = { a: 501, b: 250, c: 250 };
-    await checkAmounts(weighted);
+    const [first] = active(await saved(page)).expenses;
+    assert.equal(first.title, '支出');
+    assert.equal(first.payer, 'b');
+    assert.deepEqual(first.shares, { a: 34, b: 33, c: 33 }, '重选不得改变尾分归属');
+
+    await startExpense(page, '代买雪蜡', '7.01');
+    await page.selectOption('#expense-payer', 'c');
+    await person('木棉').click();
+    assert.equal(await checkbox('c').isChecked(), false);
     await submitExpense(page);
     await page.reload();
     const { expenses } = active(await saved(page));
     assert.equal(expenses.length, 2);
-    assert.deepEqual(expenses.find(e => e.title === '储物柜').shares, equal);
-    assert.deepEqual(expenses.find(e => e.title === '按份住宿').shares, weighted);
+    const second = expenses.find(e => e.title === '代买雪蜡');
+    assert.equal(second.payer, 'c');
+    assert.deepEqual(second.shares, { a: 351, b: 350 }, '垫付人可以不参与平分');
+    assert.deepEqual(expenses.find(e => e.id === first.id), first);
+  });
+}
+
+async function legacy(run) {
+  // A previously saved bill must keep its original allocations when a new equal split is added.
+  const rows = [
+    { ...expense('weighted', '租雪具', 'gear'), mode: 'weights', amount: 1001,
+      values: { a: '2', b: '1', c: '1' }, shares: { a: 501, b: 250, c: 250 } },
+    { ...expense('nights'), mode: 'items', shares: { a: 250, b: 250, c: 100 },
+      items: [
+        { date: '2027-01-01', label: '第一晚', amount: 300, people: ['a', 'b'] },
+        { date: '2027-01-02', label: '第二晚', amount: 300, people: ['a', 'b', 'c'] },
+      ] },
+    { ...expense('refund', '退还押金'), kind: 'refund', mode: 'custom', amount: 300,
+      values: { b: '1', c: '2' }, shares: { b: 100, c: 200 } },
+  ];
+  const initial = trip('legacy', '以前的账本', rows);
+  initial.transfers.push({ id: 'paid', date: '2027-01-03', from: 'b', to: 'a', amount: 125 });
+  await run(book(initial), async page => {
+    assert.equal(await entries(page).count(), rows.length);
+    await tab(page, 'settlements');
+    const balances = await page.innerText('#main');
+    assert.match(balances, /2\.75/, '原分摊扣除退款及已付转账后山茶仍欠 2.75');
+    assert.match(balances, /1\.50/, '木棉原分摊扣除退款后仍欠 1.50');
+    await tab(page, 'overview');
+    await startExpense(page, '回程饮料', '3.00');
+    await submitExpense(page);
+    await page.reload();
+    const current = active(await saved(page));
+    assert.equal(current.expenses.length, rows.length + 1);
+    assert.deepEqual(current.transfers, initial.transfers);
+    for (const old of rows) assert.deepEqual(current.expenses.find(e => e.id === old.id), old);
+    assert.deepEqual(current.expenses.find(e => e.title === '回程饮料').shares, { a: 100, b: 100, c: 100 });
   });
 }
 
@@ -180,7 +245,7 @@ async function backup(run) {
     assert.equal(restored.trips.filter(t => !t.demo).length, 2);
     assert.ok(restored.trips.some(t => t.name.startsWith('过去雪场')));
     assert.ok(selected?.name.startsWith(current.name), '导入后应恢复原活动行程');
-    assert.ok((await page.innerText('#main')).includes(current.name));
+    assert.ok((await page.innerText('#expenses-region')).includes(current.expenses[0].title));
     for (const prop of ['me', 'currency', 'members', 'expenses', 'transfers']) {
       assert.deepEqual(selected[prop], current[prop], '往返后应保留 ' + prop);
     }
@@ -197,7 +262,7 @@ async function mobile(run) {
         const issues = await page.evaluate(() => {
           const failures = [];
           if (document.documentElement.scrollWidth > innerWidth + 1) failures.push('页面水平溢出');
-          for (const el of document.querySelectorAll('.stat-value, [aria-label="应用构建版本"], #modal[open]')) {
+          for (const el of document.querySelectorAll('.stat-value, [aria-label="应用构建版本"], #modal[open], #main [data-page], #expenses-region [data-edit-expense], [data-action="add-expense"]')) {
             const rect = el.getBoundingClientRect();
             if (!rect.width) continue;
             if (rect.left < -1 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1) {
@@ -219,6 +284,11 @@ async function mobile(run) {
       assert.ok((await page.innerText('#main')).includes('山脚咖啡'));
       assert.equal(active(await saved(page)).expenses.length, 2);
       await layout();
+      await tab(page, 'settlements');
+      assert.ok(await page.locator('[data-settle]').first().isVisible());
+      await layout();
+      await tab(page, 'overview');
+      assert.equal(await entries(page).count(), 2);
     }, String(width), { viewport: { width, height: 800 }, hasTouch: true, isMobile: true });
   }
 }

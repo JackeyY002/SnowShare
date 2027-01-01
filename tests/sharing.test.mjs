@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { demoState, total } from '../dist/ledger.js';
+import { demoState, settlementPlan, total } from '../dist/ledger.js';
 import { mergeTrip, sharedData } from '../dist/shared.js';
 import { handleApi } from '../services/sync/api.js';
 import { openDatabase } from '../services/sync/database.mjs';
@@ -180,4 +180,69 @@ test('同一笔转账双方同时登记时，要求核对，不能自动算两�
   assert.equal(merged.duplicates[0].id,local.transfers[0].id);
   remote.transfers[0].amount++;
   assert.equal(mergeTrip(base,local,remote).conflicts.length,0);
+});
+
+function installments() {
+  const base = sharedData(demoState().trips[0]);
+  base.members = base.members.slice(0, 2);
+  const [a, b] = base.members.map(m => m.id);
+  base.expenses = [{
+    id: randomUUID(), title: '停车费', category: 'other', date: base.start, payer: a,
+    amount: 8000, mode: 'equal', values: {}, shares: { [a]: 4000, [b]: 4000 }, note: '',
+  }];
+  const payment = () => ({ id: randomUUID(), from: b, to: a, amount: 2000, date: base.end });
+  const first = payment(), second = payment();
+  return { base, first, second, payment };
+}
+
+test('两笔等额转账均已写入，丢失回执后原样重试按相同 ID 各保留一次', async t => {
+  const { send, owner, editor } = await room(t, false);
+  const { base, first, second } = installments();
+  await send('POST', owner, { trip: base, invite: editor }, 201);
+  const mine = { ...base, transfers: [first, second] };
+  const write = { revision: 1, trip: mine };
+  await send('PUT', editor, write);
+  await send('PUT', editor, write, 409);
+  const remote = await send('GET', editor);
+  assert.equal(remote.revision, 2);
+  const result = mergeTrip(base, mine, remote.trip);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.duplicates, []);
+  assert.deepEqual(result.merged.transfers, [first, second]);
+  assert.deepEqual(settlementPlan(result.merged), []);
+});
+
+test('首笔回执丢失后另一端补记第二笔等额付款，共同 ID 不得被标为重复', async t => {
+  const { send, owner, editor } = await room(t, false);
+  const { base, first, second } = installments();
+  await send('POST', owner, { trip: base, invite: editor }, 201);
+  const mine = { ...base, transfers: [first] };
+  const write = { revision: 1, trip: mine };
+  await send('PUT', editor, write);
+  const joined = await send('GET', owner);
+  assert.equal(settlementPlan(joined.trip)[0].amount, 2000);
+  joined.trip.transfers.push(second);
+  await send('PUT', owner, { revision: joined.revision, trip: joined.trip });
+  await send('PUT', editor, write, 409);
+  const remote = await send('GET', editor);
+  assert.equal(remote.revision, 3);
+  for (const [left, right] of [[mine, remote.trip], [remote.trip, mine]]) {
+    const result = mergeTrip(base, left, right);
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(result.duplicates, []);
+    assert.deepEqual(result.merged.transfers, [first, second]);
+    assert.deepEqual(settlementPlan(result.merged), [], '两次各付 20 元已结清 40 元欠款');
+  }
+});
+
+test('第一笔已有共同 ID，只有双方各自登记的第二笔等额付款需要核对', () => {
+  const { base, first, second, payment } = installments();
+  const mine = { ...base, transfers: [first, second] };
+  const theirs = { ...base, transfers: [structuredClone(first), payment()] };
+  const result = mergeTrip(base, mine, theirs);
+  assert.equal(result.conflicts.length, 1);
+  assert.deepEqual(result.duplicates.map(p => p.id), [second.id]);
+  const once = result.merged.transfers.filter(p => p.id !== result.duplicates[0].id);
+  assert.deepEqual(once, theirs.transfers);
+  assert.deepEqual(settlementPlan({ ...base, transfers: once }), []);
 });

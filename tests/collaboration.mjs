@@ -26,21 +26,45 @@ const active=page=>page.evaluate(()=>{
   const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
   return s.trips.find(t=>t.id===s.active);
 });
-const waitSynced=async (p,count)=>p.waitForFunction(n=>{
+const waitSynced=(p,count)=>p.waitForFunction(n=>{
   const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
   const t=s.trips.find(t=>t.id===s.active);
-  return t.sync && t.sync.base.expenses.length===n && t.expenses.length===n;
+  return t.sync && t.expenses.length===n && JSON.stringify(t.expenses)===JSON.stringify(t.sync.base.expenses);
 }, count, {timeout:19000});
+const waitForWarning=p=>p.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
 const click=(p,sel)=>p.locator(sel).filter({visible:true}).first().click();
 const act=(p,id)=>click(p,'[data-action="'+id+'"]');
 const close=p=>act(p,'close-modal');
-const submit=p=>click(p,'[type="submit"][form="expense-form"]');
-async function quick(p,name,amount) {
-  await act(p,'add-expense');
-  await p.fill('#expense-title',name);
-  await p.fill('#expense-amount',amount);
-  await submit(p);
+const tab=(p,id)=>click(p,'[data-page="'+id+'"]');
+const refresh=p=>p.evaluate(()=>dispatchEvent(new Event('online')));
+async function submit(p) {
+  await click(p,'[type="submit"][form="expense-form"]');
   await p.locator('#modal').waitFor({state:'hidden'});
+}
+async function addExpense(p,title,amount,{exclude,screenshot}={}) {
+  const trip=await active(p);
+  await act(p,'add-expense');
+  assert.equal(await p.inputValue('#expense-payer'),trip.me);
+  const checked=p.locator('#expense-form input[name="participant"]:checked');
+  assert.equal(await checked.count(),trip.members.length);
+  await p.fill('#expense-amount',amount);
+  if(title) await p.fill('#expense-title',title);
+  if(exclude) {
+    const input=p.locator('input[name="participant"][value="'+exclude+'"]');
+    await p.locator('label.participant').filter({has:input}).click();
+    assert.equal(await input.isChecked(),false);
+    assert.equal(await checked.count(),trip.members.length-1);
+  }
+  if(screenshot) await shot(p,screenshot);
+  await submit(p);
+}
+function checkSplit(trip,title,payer,shares) {
+  const expense=trip.expenses.find(e=>e.title===title);
+  assert.ok(expense,title);
+  assert.equal(expense.payer,payer);
+  assert.equal(expense.mode,'equal');
+  assert.deepEqual(expense.shares,shares);
+  assert.equal(expense.amount,Object.values(shares).reduce((sum,n)=>sum+n,0));
 }
 let browser;
 const errors=[];
@@ -57,28 +81,25 @@ try {
     p.on('pageerror',e=>errors.push(e.message));
   }
   await a.goto(url);
-  await a.waitForSelector('.hero-action');
+  await a.waitForSelector('#main #trip-members');
   await shot(a,'desktop');
-  await click(a,'.hero-action');
-  await a.fill('#trip-name','太浩湖 · 周末两晚');
-  await a.fill('#trip-location','Palisades Tahoe');
-  await a.fill('#trip-start','2027-02-05');
-  await a.fill('#trip-end','2027-02-07');
-  await a.fill('#trip-members','安，博，晨，冬');
-  assert.equal(await a.inputValue('#trip-currency'),'USD');
-  await click(a,'[form="trip-form"]');
-  await a.locator('#modal').waitFor({state:'hidden'});
-  await act(a,'lodging');
-  const who=(p,i,n)=>p.locator('.item-line').nth(i).locator('[data-line-person]').nth(n).click();
-  const price=(p,i,v)=>p.locator('[data-field="price"]').nth(i).fill(v);
-  await price(a,0,'300');
-  await price(a,1,'240');
-  await who(a,0,3);
-  await who(a,1,2);
-  await shot(a,'lodging');
-  await submit(a);
+  await a.fill('#trip-members','安, 博, 晨, 冬');
+  await click(a,'#create-trip');
+  await a.waitForSelector('#expenses-region');
+  const fresh=await active(a);
+  assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.length),1);
+  assert.ok(!fresh.demo);
+  assert.equal(fresh.currency,'USD');
+  assert.equal(fresh.expenses.length,0);
+  assert.deepEqual(fresh.members.map(m=>m.name),['安','博','晨','冬']);
+  const [an,bo,chen,dong]=fresh.members.map(m=>m.id);
+
+  // 晨只住第一晚，冬只住第二晚。每晚按实际住客平分。
+  await addExpense(a,'第一晚住宿','300',{exclude:dong});
+  await addExpense(a,'第二晚住宿','240',{exclude:chen,screenshot:'lodging'});
   const original=await active(a);
-  assert.deepEqual(original.members.map(m=>original.expenses[0].shares[m.id]),[18000,18000,10000,8000]);
+  checkSplit(original,'第一晚住宿',an,{[an]:10000,[bo]:10000,[chen]:10000});
+  checkSplit(original,'第二晚住宿',an,{[an]:8000,[bo]:8000,[dong]:8000});
   await act(a,'share');
   await click(a,'#start-share');
   await a.waitForSelector('#invite-link');
@@ -90,108 +111,136 @@ try {
   assert.equal(b.url(),url);
   await b.selectOption('#join-member',{label:'博'});
   await click(b,'#join-confirm');
-  assert.equal((await active(b)).me,original.members[1].id);
-  assert.equal((await active(a)).me,original.members[0].id);
+  await b.waitForSelector('#expenses-region');
+  assert.equal((await active(b)).me,bo);
+  assert.equal((await active(a)).me,an);
+  assert.deepEqual((await active(b)).expenses,original.expenses);
   await b.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
-  await act(b,'rides');
-  await price(b,0,'75');
-  await price(b,1,'60');
-  await who(b,0,3);
-  await who(b,1,2);
-  await shot(b,'rides');
-  await submit(b);
-  await waitSynced(b,2);
-  await a.evaluate(()=>dispatchEvent(new Event('online')));
-  await waitSynced(a,2);
+
+  // 博在另一台设备垫付去程与返程，同行名单不同。
+  await addExpense(b,'去程车费','75',{exclude:dong});
+  await addExpense(b,'返程车费','60',{exclude:chen,screenshot:'rides'});
+  await waitSynced(b,4);
+  await refresh(a);
+  await waitSynced(a,4);
   const after=await active(a);
-  assert.deepEqual(after.members.map(m=>after.expenses[1].shares[m.id]),[4500,4500,2500,2000]);
-  console.log('PASS USD, individual nights and ride legs, shared link, personal identities');
+  checkSplit(after,'去程车费',bo,{[an]:2500,[bo]:2500,[chen]:2500});
+  checkSplit(after,'返程车费',bo,{[an]:2000,[bo]:2000,[dong]:2000});
+  assert.deepEqual(after.expenses,(await active(b)).expenses);
+  console.log('PASS names-only setup, USD, equal splits by night and ride, shared link, personal identities');
+
   await guest.setOffline(true);
   await b.reload();
-  await b.waitForSelector('.hero');
-  await quick(b,'停车','12.13');
-  await quick(b,'加油','50');
-  assert.equal((await active(b)).expenses.length,4);
-  await quick(a,'雪具','23.41');
-  await waitSynced(a,3);
-  await quick(a,'咖啡','13');
-  await waitSynced(a,4);
-  await guest.setOffline(false);
-  await waitSynced(b,6);
-  await a.evaluate(()=>dispatchEvent(new Event('online')));
+  await b.waitForSelector('#expenses-region');
+  await addExpense(b,'停车','12.13');
+  await addExpense(b,'加油','50');
+  assert.equal((await active(b)).expenses.length,6);
+  await addExpense(a,'雪具','23.41');
+  await waitSynced(a,5);
+  await addExpense(a,'','13');
   await waitSynced(a,6);
-  assert.deepEqual((await active(b)).expenses,(await active(a)).expenses);
-  assert.equal(new Set((await active(a)).expenses.map(e=>e.id)).size,6);
+  await guest.setOffline(false);
+  await waitSynced(b,8);
+  await refresh(a);
+  await waitSynced(a,8);
+  const reconnected=await active(b);
+  assert.deepEqual(reconnected.expenses,(await active(a)).expenses);
+  assert.equal(new Set(reconnected.expenses.map(e=>e.id)).size,8);
+  checkSplit(reconnected,'支出',an,{[an]:325,[bo]:325,[chen]:325,[dong]:325});
   console.log('PASS offline reload, independent edits and reconnection, no duplicate expenses');
   await shot(b,'phone');
   await shot(a,'summary');
-  await click(a,'[data-bill="'+original.members[3].id+'"]');
+  await tab(a,'settlements');
+  await click(a,'[data-bill="'+dong+'"]');
   assert.match(await a.innerText('#modal'),/80\.00/);
   await shot(a,'personal');
   await close(a);
+  await tab(a,'overview');
+
   await guest.setOffline(true);
-  const old=original.expenses[0];
-  for(const [p,name] of [[b,'本机房费'],[a,'两晚房费']]) {
-    await click(p,'[data-edit-expense="'+old.id+'"]');
+  const firstNight=original.expenses.find(e=>e.title==='第一晚住宿');
+  for(const [p,name] of [[b,'本机房费'],[a,'第一晚房费']]) {
+    await click(p,'[data-edit-expense="'+firstNight.id+'"]');
     await p.fill('#expense-title',name);
     await submit(p);
   }
-  await a.waitForFunction(()=>JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.at(-1).sync.base.expenses[0].title==='两晚房费');
+  await a.waitForFunction(id=>{
+    const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
+    const shared=s.trips.find(t=>t.id===s.active).sync.base;
+    return shared.expenses.some(e=>e.id===id && e.title==='第一晚房费');
+  },firstNight.id);
   await guest.setOffline(false);
-  await b.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
+  await waitForWarning(b);
   await click(b,'#sync-warning button');
   await click(b,'#resolve');
-  assert.equal((await active(b)).expenses[0].title,'两晚房费');
-  assert.ok(await b.evaluate(()=>JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.some(t=>t.expenses[0]?.title==='本机房费' && !t.sync)));
+  checkSplit(await active(b),'第一晚房费',an,{[an]:10000,[bo]:10000,[chen]:10000});
+  assert.ok(await b.evaluate(id=>{
+    const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
+    return s.trips.some(t=>!t.sync && t.expenses.some(e=>e.id===id && e.title==='本机房费'));
+  },firstNight.id));
   console.log('PASS same-expense conflict preserved both versions');
+
   await guest.setOffline(true);
   for (const p of [b,a]) {
-    await click(p,'[data-page="settlements"]');
+    await tab(p,'settlements');
     await click(p,'[data-settle="0"]');
     await p.fill('#transfer-amount','1.25');
     await click(p,'#confirm-button');
   }
-  await a.waitForFunction(()=>JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.at(-1).sync.base.transfers.length===1);
+  await a.waitForFunction(()=>{
+    const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
+    return s.trips.find(t=>t.id===s.active).sync.base.transfers.length===1;
+  });
   await guest.setOffline(false);
-  await b.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
+  await waitForWarning(b);
   // Keep recording while the transfer is waiting for review.
-  await click(b,'[data-page="overview"]');
-  await quick(b,'待核对期间的停车费','6.25');
-  await b.waitForSelector('#sync-warning:not([hidden])',{timeout:15000});
+  await tab(b,'overview');
+  await addExpense(b,'待核对期间的停车费','6.25');
+  await waitForWarning(b);
   await click(b,'#sync-warning button');
   await click(b,'#one');
-  assert.equal((await active(b)).expenses.at(-1).title,'待核对期间的停车费');
-  assert.equal((await active(b)).transfers.length,1);
-  assert.equal((await active(b)).transfers[0].amount,125);
-  assert.deepEqual((await active(b)).transfers,(await active(a)).transfers);
-  await waitSynced(b,7);
-  await a.evaluate(()=>dispatchEvent(new Event('online')));
-  await waitSynced(a,7);
+  const resolved=await active(b);
+  checkSplit(resolved,'待核对期间的停车费',bo,{[an]:157,[bo]:156,[chen]:156,[dong]:156});
+  assert.equal(resolved.transfers.length,1);
+  assert.equal(resolved.transfers[0].amount,125);
+  assert.deepEqual(resolved.transfers,(await active(a)).transfers);
+  await waitSynced(b,9);
+  await refresh(a);
+  await waitSynced(a,9);
   assert.deepEqual((await active(a)).expenses,(await active(b)).expenses);
   console.log('PASS concurrent transfer counted once, subsequent edits retained on both devices');
-  await click(a,'[data-page="overview"]');
-  await act(a,'refund');
-  await a.fill('#expense-amount','4.00');
-  await submit(a);
-  await waitSynced(a,8);
-  await b.evaluate(()=>dispatchEvent(new Event('online')));
-  await waitSynced(b,8);
-  assert.equal((await active(b)).expenses.at(-1).kind,'refund');
-  console.log('PASS shared refund and retained transfer');
+
+  await tab(a,'overview');
+  await addExpense(a,'储物柜','4.00');
+  await waitSynced(a,10);
+  await refresh(b);
+  await waitSynced(b,10);
+  const updated=await active(b);
+  checkSplit(updated,'储物柜',an,{[an]:100,[bo]:100,[chen]:100,[dong]:100});
+  assert.equal(updated.transfers.length,1);
+  assert.equal(updated.transfers[0].amount,125);
+  assert.deepEqual(updated.transfers,(await active(a)).transfers);
+  console.log('PASS new shared expense and retained transfer');
+
   await act(a,'share');
   await click(a,'#rotate-invite');
   await click(a,'#change-share');
   await a.waitForSelector('#invite-link');
   assert.ok(await a.inputValue('#invite-link')!==link);
   await close(a);
-  await b.evaluate(()=>dispatchEvent(new Event('online')));
-  await b.waitForSelector('#sync-warning:not([hidden])');
+  await refresh(b);
+  await waitForWarning(b);
   assert.match(await b.innerText('#sync-warning'),/失效/);
   await act(a,'share');
   await click(a,'#disconnect');
   await click(a,'#change-share');
-  await a.waitForFunction(()=>!JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.at(-1).sync);
-  assert.equal((await active(a)).expenses.length,8);
+  await a.waitForFunction(()=>{
+    const s=JSON.parse(localStorage.getItem('snowshare-ledger-v1'));
+    return !s.trips.find(t=>t.id===s.active).sync;
+  });
+  const local=await active(a);
+  assert.deepEqual(local.expenses,updated.expenses);
+  assert.deepEqual(local.transfers,updated.transfers);
   assert.deepEqual(errors,[]);
   console.log('PASS invite rotation, revoked access, safe disconnect');
 } finally {
