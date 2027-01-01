@@ -296,3 +296,18 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
 .join-account .logout {display:inline-flex;align-items:center}
 .pick-people button.matched {box-shadow:inset 0 0 0 2px var(--blue)}
 #join-people:empty {display:none}
+
+.member-row .person-name small {display:block;color:var(--muted);font-size:.8125rem}
+.member-row .reclaim {font-size:.875rem;flex:none;color:var(--navy)}
+.member-row button.icon-button {width:44px}
+.bill-expense {width:100%;gap:12px;min-height:44px;text-align:left}
+.bill-expense>span:last-child {text-align:right}
+.bill-expense>span {min-width:0;overflow-wrap:anywhere}
+.bill-expense>span:first-child strong {color:var(--blue)}
+@container (max-width:16em) {
+  .member-row {flex-wrap:wrap;padding-block:6px}
+  .member-row .person-name {flex-basis:calc(100% - 48px)}
+  .member-row .reclaim {margin-inline-start:auto}
+  .identity {flex-wrap:wrap}
+  #my-identity {max-width:100%}
+}

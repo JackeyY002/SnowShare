@@ -542,11 +542,15 @@ function tripModal(edit=false) {
 function manageMembers() {
   const t=trip();
   const rows=t.members.map(m=>{
-    const used=t.sync.claimed.includes(m.id) || t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
+    const claimed=t.sync.claimed.includes(m.id);
+    const mayRevoke=t.sync.owner && t.sync.canRevoke && t.sync.shared && claimed && m.id!==t.me;
+    const used=claimed || t.expenses.some(e=>e.payer===m.id || Object.hasOwn(e.shares,m.id))
       || t.transfers.some(p=>p.from===m.id || p.to===m.id)
       || t.groups?.some(g=>g.people.includes(m.id));
     return `<div class="member-row">${avatar(m.id)}
-      <span class="person-name">${esc(m.name)}${m.id===t.me?'（我）':''}</span>
+      <span class="person-name">${esc(m.name)}${m.id===t.me?'（我）':''}
+        ${t.sync.shared && m.id!==t.me?`<small>${claimed?'已认领':'未认领'}</small>`:''}</span>
+      ${mayRevoke?`<button class="text-button reclaim" data-revoke="${m.id}" aria-label="收回认领${esc(m.name)}的账号的访问">收回访问</button>`:''}
       <button class="icon-button" data-rename-member="${m.id}" aria-label="修改${esc(m.name)}的名字">${icon('edit')}</button>
       ${!used&&m.id!==t.me?`<button class="icon-button" data-remove-member="${m.id}" aria-label="移除${esc(m.name)}">${icon('close')}</button>`:''}
     </div>`;
@@ -554,11 +558,80 @@ function manageMembers() {
   openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
     ${t.members.filter(m=>m.id===t.me||!t.sync.claimed.includes(m.id)).map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
     </select></div>
+    <p class="hint">选错了？在「我是谁」切换到空闲名字。改名只会修改账本上的称呼。</p>
     <form id="add-member-form" class="add-member">
       <input id="member-name" name="name" aria-label="新成员名字" maxlength="24" placeholder="新成员名字" required>
       <button class="button" type="submit">添加</button></form>
     ${rows}`,
     '<button class="button primary" data-action="close-modal">完成</button>');
+}
+
+// Changing an account binding never edits the traveler's expenses. A lost
+// reply must not let a second click target whoever claimed the name next.
+function confirmBinding(member,action) {
+  const t=trip(), who=esc(person(member).name), was=esc(person(t.me).name);
+  const revoke=action==='revoke';
+  const title=revoke?'收回此人的访问？':'改回自己的名字？';
+  const detail=revoke
+    ? `<p>当前认领「<strong>${who}</strong>」的账号将退出这趟旅程。名字和账目保留，其他人继续记账。</p>
+       <p class="hint">原邀请会失效。需要加入的人请用新邀请，刚退出的人拿到新邀请也能再加入。</p>`
+    : `<p>你将从「${was}」换到「<strong>${who}</strong>」，以后默认以这个名字记账。</p>
+       <p class="hint">之前的付款人、分摊和转账不会变。记错了哪一笔，请单独更正。</p>`;
+  openModal(title,esc(t.name),detail,
+    `<button class="button" data-action="manage-members">取消</button>
+     <button id="confirm-binding" class="button primary${revoke?' destructive':''}">${revoke?'收回访问':'确认切换'}</button>`);
+  $('#confirm-binding').onclick=()=>work(async()=>{
+    if (offline) throw new Error('请联网核对最新名单后再操作。');
+    let result='confirmed';
+    try {await changeTrip(t,action,member);}
+    catch(err) {
+      if (err.status===401) throw err;
+      if (!err.unknown && ![404,409].includes(err.status)) throw err;
+      result=err.unknown?'unknown':'stale';
+    }
+    await checkBinding(result);
+  });
+  $('.modal-foot [data-action=manage-members]').focus();
+
+  async function checkBinding(result) {
+    openModal('正在核对成员',esc(t.name),'<p role="status">正在读取最新名单…</p>');
+    let fresh;
+    try {fresh=await readTrip(t.id);}
+    catch(err) {
+      if (err.status===401 || err.status===404) throw err;
+    }
+    if (!fresh || (result!=='stale' && fresh.sync.revision<=t.sync.revision)) {
+      uncertain=true;paintConnection();
+      openModal('结果待核对',esc(t.name),
+        '<p role="status">还不能确认结果。请联网核对名单，不要重复操作。</p>',
+        '<button class="button primary" id="check-binding">核对最新名单</button>');
+      $('#check-binding').onclick=()=>work(()=>checkBinding(result));
+      return;
+    }
+    applyTrip(fresh);
+    const confirmed=result!=='stale' && (revoke?!fresh.sync.claimed.includes(member):fresh.me===member);
+    if (!confirmed) {
+      manageMembers();
+      formError('名单已变化。请先核对当前身份和认领情况，再决定是否操作。');
+      return;
+    }
+    const current=fresh.members.find(m=>m.id===member);
+    if (revoke) {
+      manageMembers();
+      const detail=result==='confirmed'?'原邀请已失效。请从「邀请」获取新链接。':'操作响应中断，请从「邀请」核对当前链接。';
+      const status=document.createElement('p');
+      status.className='storage-warning';
+      status.setAttribute('role','status');
+      status.textContent=(current?'此名字现已空闲。':'名单已变化。')+detail;
+      $('.modal-body').prepend(status);
+    } else {
+      const old=fresh.members.find(m=>m.id===t.me);
+      openModal('你现在是 '+esc(current.name),esc(t.name),
+        `<p>旧账保持原样。若记错付款人或分摊人，请打开那笔支出修改。</p>
+        ${old?`<button class="text-button" data-bill="${old.id}">查看${esc(old.name)}的账单</button>`:''}`,
+        '<button class="button primary" data-action="close-modal">完成</button>');
+    }
+  }
 }
 
 function renameMember(id) {
@@ -718,8 +791,8 @@ function personalBill(id) {
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
     const split=!Object.hasOwn(e.shares,id) ? '仅垫付' : e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
     statement.push(desc+' · 应摊 '+money(share)+payer+extra, ...parts.map(part=>'  '+part.label));
-    return `<div class="bill-row"><div><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
-      ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</div><div><strong>${money(share)}</strong><small>${split}</small></div></div>`;
+    return `<button class="bill-row bill-expense" data-edit-expense="${e.id}"><span><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
+      ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</span><span><strong>${money(share)}</strong><small>${split}</small></span></button>`;
   }).join('');
   const payment=p=>person(p.from).name+' 支付给 '+person(p.to).name+' '+money(p.amount);
   const records=transfers.map(p=>p.date+' '+payment(p));
@@ -799,12 +872,13 @@ const actions={
 };
 
 document.addEventListener('click',event=>{
-  const el=event.target.closest('[data-action],[data-identity],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
+  const el=event.target.closest('[data-action],[data-identity],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-revoke],[data-rename-member]');
   if(!el || el.disabled || saving) return;
   event.preventDefault();
   try {
     if(el.dataset.action) actions[el.dataset.action]?.();
     else if(el.dataset.bill) personalBill(el.dataset.bill);
+    else if(el.dataset.revoke) confirmBinding(el.dataset.revoke,'revoke');
     else if(el.dataset.page) setPage(el.dataset.page);
     else if(el.dataset.trip) enterJourney(el.dataset.trip);
     else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
@@ -818,14 +892,7 @@ document.addEventListener('click',event=>{
 
 document.addEventListener('change',event=>{
   const el=event.target;
-  if(el.id==='my-identity') work(async()=>{
-    const t=trip();
-    try {
-      await changeTrip(t,'identity',el.value);
-      applyTrip(await readTrip(t.id));
-      manageMembers();
-    } catch(err) {el.value=t.me;throw err;}
-  });
+  if (el.id==='my-identity' && !saving) confirmBinding(el.value,'identity');
 });
 document.addEventListener('submit',event=>{
   event.preventDefault();
@@ -1087,28 +1154,80 @@ function manageSharing() {
   openModal('邀请朋友',esc(t.name),'<p>正在获取邀请…</p>');
   work(()=>invitePanel(t,'invite'));
 }
+function invalidateInvite(shared) {
+  const input=$('#invite-link');
+  if (!input) return;
+  input.value='';
+  input.disabled=true;
+  for (const button of document.querySelectorAll('.share-buttons button,.share-options button')) button.disabled=true;
+  const warning=$('#edit-warning');
+  warning.textContent=shared?'旅程有更新，请重新获取邀请。':'共享已关闭。此邀请已失效。';
+  warning.hidden=false;
+  $('#reload-invite').hidden=!shared;
+}
+async function reloadInvite(id) {
+  const current=await readTrip(id);
+  applyTrip(current);
+  if (!current.sync.shared) {
+    closeModal();notify('共享已关闭，原邀请已失效。');return;
+  }
+  await invitePanel(current,'invite');
+}
 async function invitePanel(t,action) {
-  const {key}=await changeTrip(t,action);
-  const fresh=await readTrip(t.id);
+  let key,fresh;
+  try {
+    ({key}=await changeTrip(t,action));
+    if (!key) throw new Error('邀请不可用。');
+    fresh=await readTrip(t.id,key);
+  } catch(err) {
+    if ([401,404].includes(err.status)) throw err;
+    openModal('请核对当前邀请',esc(t.name),
+      '<p>旅程有更新或网络中断。请联网后核对最新邀请，不要重复更换链接。</p>',
+      '<button class="button primary" id="reload-invite">核对邀请</button>');
+    $('#reload-invite').onclick=()=>work(()=>reloadInvite(t.id));
+    return;
+  }
   applyTrip(fresh);
   const link=location.origin+'/#join='+t.id+'.'+key;
-  openModal('邀请朋友',esc(t.name),`<p>仅分享给同行朋友。他们登录后就能加入这趟旅程，一起记账。</p>
+  const others=fresh.sync.claimed.length-1;
+  openModal('邀请朋友',esc(fresh.name),`<p>链接可转发，仅发给同行朋友。加入后大家都能查看和编辑账目。</p>
     <div class="field"><label for="invite-link">旅程邀请链接</label><input id="invite-link" readonly value="${esc(link)}"></div>
+    <button class="text-button" id="reload-invite" hidden>重新获取邀请</button>
     <div class="share-buttons"><button class="button primary" id="copy-invite">复制邀请链接</button>${navigator.share?'<button class="button" id="native-share">系统分享</button>':''}</div>
     <div class="share-options"><button class="text-button" id="rotate-invite">更换链接</button><button class="text-button danger" id="disconnect">停止共享</button></div>
-    <p class="hint">更换或停止共享会收回已加入朋友的访问权，账目保留在你的账号里。</p>`,
+    <p class="hint">更换或停止共享会收回所有同行人的访问权。${others?'只处理一人，请点旅程里的成员名单。':''}</p>`,
     '<button class="button primary" data-action="close-modal">完成</button>');
-  $('#copy-invite').onclick=async e=>{
-    const button=e.currentTarget;
-    try {await navigator.clipboard.writeText(link);button.textContent='已复制';}
-    catch {$('#invite-link')?.select();formError('已选中链接，请手动复制。');}
-  };
-  if ($('#native-share')) $('#native-share').onclick=async()=>{
-    try {await navigator.share({title:t.name,url:link});}
-    catch(err){if(err.name!=='AbortError')formError('分享失败，请复制链接。');}
-  };
-  $('#rotate-invite').onclick=()=>confirmModal('更换邀请链接','之前的链接和朋友的访问权限会失效，需用新链接重新加入。',()=>invitePanel(fresh,'rotate'));
-  $('#disconnect').onclick=()=>confirmModal('停止共享','仅你能继续访问，其他人无法再用原链接或账号打开这趟旅程。',async()=>{
+  $('#reload-invite').onclick=()=>work(()=>reloadInvite(t.id));
+  async function shareCurrent(native) {
+    // An owner can open a journey even from an expired invitation. Check the
+    // exact key with the server before handing it to the OS or the clipboard.
+    try {
+      if (offline) throw new Error('请联网后核对邀请。');
+      await readTrip(t.id,key);
+    } catch(err) {
+      if ([401,404].includes(err.status)) throw err;
+      invalidateInvite(true);
+      $('#edit-warning').textContent='无法确认邀请仍有效。请联网后重新获取。';
+      return;
+    }
+    if ($('#invite-link')?.value!==link) return;
+    try {
+      if (native) await navigator.share({title:fresh.name,url:link});
+      else {
+        await navigator.clipboard.writeText(link);
+        if ($('#copy-invite')) $('#copy-invite').textContent='已复制';
+      }
+    } catch(err) {
+      if (err.name==='AbortError' || !profile) return;
+      $('#invite-link')?.select();
+      formError('已选中链接，请手动复制。');
+    }
+  }
+  $('#copy-invite').onclick=()=>work(()=>shareCurrent(false));
+  if ($('#native-share')) $('#native-share').onclick=()=>work(()=>shareCurrent(true));
+  const impact=others?'其他 '+others+' 位已加入的朋友将失去访问权。':'';
+  $('#rotate-invite').onclick=()=>confirmModal('更换邀请链接',impact+'原链接会失效，朋友需用新链接加入。',()=>invitePanel(fresh,'rotate'));
+  $('#disconnect').onclick=()=>confirmModal('停止共享',impact+'只剩你能访问，原链接会失效。',async()=>{
     await changeTrip(fresh,'stop');applyTrip(await readTrip(t.id));notify('已停止共享');
   });
 }
@@ -1229,15 +1348,13 @@ function adoptDirectory({trips,ids,failed},home) {
     trips[trips.indexOf(latest)]=current;
     uncertain ||= latest.sync.revision!==current.sync.revision;
     const warning=$('#edit-warning');
-    if (warning) warning.hidden=!uncertain;
+    if (warning) {
+      warning.hidden=!uncertain;
+      if (latest.me!==current.me) warning.textContent='你在另一处切换了名字。请关闭窗口，核对身份后再记账。';
+    }
     if (uncertain) {
       const invite=$('#invite-link');
-      if (invite && !latest.sync.shared) {
-        invite.value='';
-        invite.disabled=true;
-        for (const button of document.querySelectorAll('.share-buttons button,.share-options button')) button.disabled=true;
-        if (warning) warning.textContent='共享已关闭。此邀请已失效。';
-      }
+      if (invite) invalidateInvite(latest.sync.shared);
       const copy=$('#settlement-text, #personal-copy');
       if (copy) {
         copy.value='';
