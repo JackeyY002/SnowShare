@@ -1,5 +1,5 @@
-import { uid, validateState } from './ledger.js';
-import { sharedData, mergeTrip, same } from './shared.js';
+import { uid, validateState, settlementPlan } from './ledger.js';
+import { sharedData, mergeTrip, same, nicknameKey } from './shared.js';
 
 // Only a cached 1.x entry imports this API. Its dependency graph can cross
 // the instant when the old worker retires. Retry that boot once, before paint.
@@ -99,6 +99,37 @@ export async function createTrip(t) {
   return readTrip(t.id);
 }
 
+// A suggested repayment is valid only while this exact debt is outstanding.
+// A completed payment between two other members need not block it.
+export function verifySuggestion(trip,suggestion) {
+  if (!suggestion) return;
+  const {from,to,amount}=suggestion;
+  if (!settlementPlan(trip).some(p=>p.from===from && p.to===to && p.amount===amount)) {
+    throw new Error('这笔待付款已变化，未记入。请关闭窗口核对最新余额。');
+  }
+}
+
+function verifyPeople(base,local,remote) {
+  if (same(base.members,remote.members)) return;
+  const before=new Map(base.members.map(m=>[m.id,nicknameKey(m.name)]));
+  const after=new Map(remote.members.map(m=>[m.id,nicknameKey(m.name)]));
+  // Check names on both sides of every edited record, including reversals.
+  for (const key of ['expenses','transfers']) {
+    const old=new Map(base[key].map(row=>[row.id,row]));
+    const next=new Map(local[key].map(row=>[row.id,row]));
+    for (const id of new Set([...old.keys(),...next.keys()])) {
+      if (same(old.get(id),next.get(id))) continue;
+      for (const row of [old.get(id),next.get(id)]) {
+        if (!row) continue;
+        const ids=key==='expenses'?[row.payer,...Object.keys(row.shares)]:[row.from,row.to];
+        if (ids.some(person=>before.get(person)!==after.get(person))) {
+          throw new Error('这笔账涉及的成员已改名或移除。请关闭窗口核对名单，再重新选择。');
+        }
+      }
+    }
+  }
+}
+
 // Each dialog owns one operation, including its retries. Never persist the draft.
 // Only an explicit conflict or a receipt lookup can make replay safe.
 export async function saveTrip(original, draft, intent={}) {
@@ -143,6 +174,8 @@ export async function saveTrip(original, draft, intent={}) {
     const {trip:remote,applied}=await snapshot(base.id,writeId);
     if (applied) { intent.reviewed=true; return remote; }
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+    verifySuggestion(remote,intent.suggestion);
+    verifyPeople(base,data,remote);
     const {merged, conflicts, ambiguous, duplicates, repeatedExpenses, otherPaymentDate}=mergeTrip(
       sharedData(base),data,sharedData(remote));
     if (conflicts.length) {
