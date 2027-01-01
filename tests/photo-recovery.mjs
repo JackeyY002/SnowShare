@@ -38,6 +38,7 @@ await run(async()=>{
     assert.equal(bucket.writes,2);
     if(!old){
       assert(await frozen());assert.match(await a.innerText('#form-error'),/核对/);
+      assert.match(await a.innerText('#photo-state'),/核对/);
       await a.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       assert(await frozen());
     }

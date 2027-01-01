@@ -42,11 +42,11 @@ await run(async()=>{
     p.on('request',r=>{if(r.method()==='PUT')puts++;});
     await expense(p,'18.01',mode==='named'?'返程':'停车',mode==='self'?null:payer,mode==='different'?[1,2,3]:undefined);
     await click(p,'.save-expense');
-    const extra=['different','named','self','late','absent','two','bothLost','third-real'].includes(mode);
-    if(!['different','named','self','late','absent'].includes(mode)){
+    const extra=['different','named','self','late','two','bothLost','third-real'].includes(mode);
+    if(!['different','named','self','late'].includes(mode)){
       await p.waitForSelector('#compare-existing');assert.equal(puts,0);await fit(p);
       const message=await p.innerText('.compare-rows');
-      for(const word of ['博','18.01','保存支出','2027-01-01','已有 '+(mode.startsWith('third')?2:1)+' 笔'])assert(message.includes(word));
+      for(const word of [mode==='absent'?'晨':'博','18.01','保存支出','2027-01-01','已有 '+(mode.startsWith('third')?2:1)+' 笔'])assert(message.includes(word));
       assert(!message.includes('转账'));
       if(reverse)assert(message.includes('尾分'));
       if(mode==='filtered'){
@@ -97,6 +97,7 @@ await run(async()=>{
       const fresh=await latest(client,id);assert.equal(fresh.expenses.length,n);
       assert.deepEqual(fresh.expenses.slice(0,book.expenses.length),book.expenses);
       assert.equal(new Set(fresh.expenses.map(e=>e.id)).size,n);
+      if(mode==='absent')await net(client,[-451,-450,1351,-450]);
       if(!['different','absent','rounding'].includes(mode))await net(client,[-451,1351,-450,-450].map(c=>c*(n-16)));
       if(mode==='late')assert.notEqual(fresh.expenses.at(-1).date,ticket.date);
       await inspect(client);

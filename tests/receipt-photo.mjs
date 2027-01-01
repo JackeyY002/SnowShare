@@ -1,5 +1,5 @@
 // Real image decoding, upload and preview. Only synthetic receipts and accounts.
-import {assert,run,url,click,action,close,device,register,newBook,ready,save,latest,shot,fit,inspect,bucket,net,modalClosed} from './cloud-fixture.mjs';
+import {assert,run,url,click,action,close,device,register,newBook,ready,save,latest,shot,fit,inspect,bucket,net,modalClosed,transport} from './cloud-fixture.mjs';
 import { BUILD_VERSION } from '../dist/version.js';
 const warning='加入这趟旅程的所有成员都能查看小票，请先遮住姓名、卡号等敏感信息。';
 const status=p=>p.innerText('#photo-state');
@@ -51,19 +51,24 @@ await run(async()=>{
   await a.setInputFiles('#photo-file',{name:'broken.png',mimeType:'image/png',buffer:Buffer.from('broken')});
   await a.waitForSelector('#skip-photo');assert.match(await issue(a),/照片/);assert.equal(puts,0);
   await click(a,'#skip-photo');await putImage(a);
-  assert.equal(bucket.writes,0);assert.equal(puts,0);await fit(a);await shot(a,'draft');
+  assert.equal(bucket.writes,0);assert.equal(puts,0);assert(await a.isHidden('#form-error'));
+  assert(await a.isVisible('.save-count'));await fit(a);await shot(a,'draft');
   await click(a,'#remove-photo');assert(await a.isHidden('#photo-preview'));await putImage(a);
   bucket.failPut=true;
   const msg=await issue(a);console.log('upload failure',msg);assert.match(msg,/小票上传失败/);
   assert.equal(await a.inputValue('#expense-note'),note);
   assert.equal((await latest(b,id)).expenses.length,0);assert.equal(bucket.objects.size,0);
   bucket.failPut=false;
-  const path=url+'api/books/'+id;
-  await a.route(path,async r=>{
-    if(r.request().method()!=='PUT')return r.continue();
-    await r.fetch();await r.abort('failed');
-  });
-  assert.match(await issue(a),/核对/);await a.unroute(path);
+  // Discard the JSON receipt only AFTER the real upload reached this worker.
+  // WebKit's route.fetch cannot replay the browser's binary file request.
+  let accepted=false;
+  transport.intercept=async(req,res,pending)=>{
+    if(req.method!=='PUT')return;
+    transport.intercept=null;
+    accepted=(await pending).ok;
+    res.writeHead(200,{'content-type':'application/json'}).end('{');
+  };
+  assert.match(await issue(a),/核对/);assert(accepted);
   assert.equal(bucket.objects.size,1);
   const after=puts;
   await save(a);assert.equal(puts,after);assert.equal(bucket.objects.size,1);
