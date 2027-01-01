@@ -2,10 +2,10 @@ import { BUILD_VERSION } from './version.js';
 import { openEntry } from './entry.js';
 import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
-import { hasLegacy, legacyRaw, planImport, readBackup, exportBackup } from './storage.js';
+import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
 import { nicknameKey, same } from './shared.js';
 import { request, forgetAccount, readTrip, listTrips, createTrip, saveTrip, changeTrip, invitePattern } from './sync.js';
-import { migrate } from './migration.js';
+import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
@@ -581,13 +581,13 @@ function backupModal() {
 }
 
 async function importJSON(file) {
+  const current=profile;
   const parsed=await readBackup(file);
-  const {next,keepCount}=planImport(state,parsed,false);
-  const copies=next.trips.slice(keepCount);
-  confirmModal('导入云端','将 '+copies.length+' 趟旅程另存到「'+esc(profile.nickname)+'」的账号。原有旅程不会被覆盖。',async()=>{
-    for (const copy of copies) applyTrip(await createTrip(copy));
-    enterJourney(next.active);
-    notify('旅程已导入云端');
+  if (current!==profile || !profile) return;
+  confirmModal('导入云端','将 '+parsed.trips.length+' 趟旅程另存到「'+esc(profile.nickname)+'」的账号。原有旅程不会被覆盖。重复导入同一文件会核对已有副本。',async()=>{
+    const active=await restoreBackup(current.account,parsed,applyTrip);
+    enterJourney(active);
+    notify('已核对并导入 '+parsed.trips.length+' 趟旅程');
   });
 }
 
@@ -671,7 +671,7 @@ const actions={
   },
   'export-json':exportJSON,
   'export-csv':exportCSV,
-  'export-raw':()=>download(`雪伴原始账本-${today()}.json`,legacyRaw() || '{}','application/json'),
+  'export-raw':()=>download(`雪伴账本-旧版-${today()}.json`,exportBackup(legacySnapshot().data),'application/json'),
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
   'copy-settlement':copySettlement,
   backup:backupModal,
@@ -886,13 +886,15 @@ window.addEventListener('pagehide',()=>{clearSession();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 
 function migrationModal() {
-  openModal('迁移旧版账本','',`<p>请确认旧账属于你。会将它们作为私有旅程存到「<strong>${esc(profile.nickname)}</strong>」的账号中。</p>
+  const snapshot=legacySnapshot();
+  const names=snapshot.data.trips.map(t=>'<li>'+esc(t.name)+' · '+t.members.length+' 人 · '+t.expenses.length+' 笔费用</li>').join('');
+  openModal('迁移旧版账本','',`<p>请确认旧账属于你。会将它们作为私有旅程存到「<strong>${esc(profile.nickname)}</strong>」的账号中。</p><ul class="migration-list">${names}</ul>
     <p>云端逐笔核对成功后，才会清除这台浏览器的旧账和对应邀请凭据。旧共享版本若有差异将分别保留。朋友需要新的邀请。</p>
     <p class="hint">请先关闭其他旧版雪伴页面。若在公用设备上使用，请确认登录的是自己的账号。</p>
-    <button class="text-button" data-action="export-raw">下载原始备份</button><p id="migration-progress" role="status"></p>`,
+    <button class="text-button" data-action="export-raw">下载旧账备份</button><p id="migration-progress" role="status"></p>`,
     '<button class="button" data-action="close-modal">稍后</button><button class="button primary" id="migrate-now">迁移并清理旧副本</button>');
   $('#migrate-now').onclick=()=>work(async()=>{
-    const count=await migrate(profile.account,(i,n)=>$('#migration-progress').textContent='正在核对 '+i+' / '+n);
+    const count=await migrate(profile.account,(i,n)=>$('#migration-progress').textContent='正在核对 '+i+' / '+n,snapshot);
     hasOld=false;
     closeModal();
     render();

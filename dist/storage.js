@@ -1,3 +1,4 @@
+import {sharedData} from './shared.js';
 import { demoState, uid, validateState } from './ledger.js';
 
 const STORAGE_KEY = 'snowshare-ledger-v1';
@@ -22,8 +23,8 @@ export async function readBackup(file) {
   return validateState(parsed);
 }
 
-function offlineCopy({sync, ...local}) {
-  return local;
+function offlineCopy(t) {
+  return {id:t.id,me:t.me,...sharedData(t)};
 }
 
 export function exportBackup(state) {
@@ -55,24 +56,26 @@ export function legacySnapshot() {
   const raw=localStorage.getItem(STORAGE_KEY);
   let data;
   try { data=validateState(JSON.parse(raw)); }
-  catch { throw new Error('旧账本无法读取，原始数据已保留。请先下载原始备份。'); }
+  catch { throw new Error('旧账本无法读取，原始数据已保留。请先检查原账是否完整。'); }
   const rooms=new Map();
   for (const t of data.trips) {
     const room=t.sync?.room;
     if (room && /^[a-f0-9-]{36}$/.test(room)) {
       const name='snowshare-invite-v1:'+room;
       const saved=localStorage.getItem(name);
-      if (saved) rooms.set(room,saved);
+      rooms.set(room,saved);
     }
   }
-  return {data,rooms,clear() {
+  function check() {
     if (localStorage.getItem(STORAGE_KEY)!==raw) throw new Error('另一页修改了旧账，已保留浏览器原件，请再次核对。');
     for (const [room,saved] of rooms) {
       const key='snowshare-invite-v1:'+room;
       if (localStorage.getItem(key)!==saved) throw new Error('旧邀请已更改，原件已保留。');
     }
+  }
+  return {data,rooms,check,clear() {
+    check();
     for (const room of rooms.keys()) localStorage.removeItem('snowshare-invite-v1:'+room);
     localStorage.removeItem(STORAGE_KEY);
   }};
 }
-export function legacyRaw() { return localStorage.getItem(STORAGE_KEY); }
