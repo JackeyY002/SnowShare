@@ -31,7 +31,7 @@ async function setup(t) {
     change(current);
     await request('books/'+base.id,'PUT',{trip:sharedData(current),revision:current.sync.revision,writeId:uid()});
   };
-  return {flags,base,write,expense:trip.expenses[0],payment:{from:'p2',to:'p1',date:trip.start,amount:4000,id:uid()}};
+  return {flags,base,write,db,expense:trip.expenses[0],payment:{from:'p2',to:'p1',date:trip.start,amount:4000,id:uid()}};
 }
 for (const key of ['expenses','transfers']) {
   test(key+' receipt lost at r2, another device deletes at r3, retry must keep r3', async t=>{
@@ -378,3 +378,55 @@ test('a row born after an old editor opened is not a deletion and count history 
   const merged=await saveTrip(base,{...base,expenses:[newRow]});
   assert.deepEqual(merged.expenses,[expense,newRow]);
 });
+
+test('a removal losing the conditional write also stops an old auto-merging editor',async t=>{
+  const {base,write,expense,db}=await setup(t);
+  await write(s=>s.expenses.push(expense));
+  const opened=await readTrip(base.id);
+  const prepare=db.prepare.bind(db);
+  let changed=false;
+  db.prepare=sql=>{
+    if(!changed && sql.startsWith('UPDATE journeys SET body=')){
+      changed=true;
+      prepare('UPDATE journeys SET revision=revision+1 WHERE id=?').bind(base.id).run();
+    }
+    return prepare(sql);
+  };
+  await assert.rejects(request('books/'+base.id,'PUT',{
+    trip:{...sharedData(opened),expenses:[]},revision:opened.sync.revision,writeId:uid(),
+  }),{status:412});
+  assert(changed);assert.deepEqual((await readTrip(base.id)).expenses,[expense]);
+});
+
+for(const missingSecondRead of [false,true]){
+  test('a late first write expires between retry check and rebase, interrupted read '+missingSecondRead,async t=>{
+    const {flags,base,write,expense}=await setup(t);
+    const draft={...base,expenses:[expense]},intent={};
+    flags.drop='before';
+    await assert.rejects(saveTrip(base,draft,intent),{unknown:true});
+    flags.drop='';
+    const fetch=global.fetch;
+    let block=true,disconnect=false;
+    global.fetch=async (path,options)=>{
+      if(block && options.method==='PUT'){
+        block=false;
+        // The initial request is finally accepted after the retry saw no receipt.
+        assert.equal(JSON.parse(options.body).writeId,intent.writeId);
+        assert((await fetch(path,options)).ok);
+        for(let i=0;i<128;i++)await write(t=>{t.expenses=[];t.name='更新 '+i;});
+        disconnect=missingSecondRead;
+      }else if(disconnect && options.method==='GET'){
+        disconnect=false;throw Error('lost second lookup');
+      }
+      return fetch(path,options);
+    };
+    const retry=async()=>{
+      const t=await saveTrip(base,draft,intent);
+      console.log('unexpected retry after expiry, rows and revision',t.expenses.length,t.sync.revision);
+    };
+    if(missingSecondRead)await assert.rejects(retry,/无法连接/);
+    await assert.rejects(retry,/无法核对.*未重新提交/);
+    await assert.rejects(retry,/无法核对.*未重新提交/);
+    const fresh=await readTrip(base.id);assert.equal(fresh.sync.revision,130);assert.deepEqual(fresh.expenses,[]);
+  });
+}

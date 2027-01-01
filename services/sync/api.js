@@ -46,6 +46,7 @@ async function requestData(request,bookWrite) {
 // the first later PUT, even when someone joined before that PUT. Other
 // revisions never change expenses. Keep counts, not removed data or IDs.
 const receiptWindow=128;
+const reviewRemoval=()=>error(412,'这笔记录已有变化，请关闭后重新核对。');
 function staleWrite(prior,revision,input) {
   if (!Number.isSafeInteger(input.revision) || input.revision>=revision ||
       !Array.isArray(input.trip?.expenses)) return stale();
@@ -57,11 +58,9 @@ function staleWrite(prior,revision,input) {
   }
   if (input.trip.expenses.length<count) {
     if (distance>=2) return error(422,'旅程已多次更新。请关闭后重新核对这笔记录，再决定是否删除。');
-    // Do not invite an old page to repeat a concurrent identical deletion
-    // if the original gets restored while the conflict response is in flight.
-    if (same(sharedData(prior),sharedData(input.trip))) {
-      return error(412,'这笔记录已有变化，请关闭后重新核对。');
-    }
+    // Even a single join can become a delete/restore cycle while the
+    // response is on the way. Only a client with a guarded rebase may retry.
+    return reviewRemoval();
   }
   return stale();
 }
@@ -238,7 +237,8 @@ export async function handleApi(request, db) {
     expenseCounts[rev+1]=prior.expenses.length;
     const result = await query('UPDATE journeys SET body=?,revision=revision+1,modified=? WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM journey_access WHERE journey=? AND account=?)',
       JSON.stringify({...trip,receipts,expenseCounts}),now,id,rev,id,account).run();
-    return changed(result) ? reply({id}) : stale();
+    if (changed(result)) return reply({id});
+    return trip.expenses.length<prior.expenses.length ? reviewRemoval() : stale();
   }
   if (method !== 'PATCH') return error(405,'不支持的操作。');
   const action = input.action;

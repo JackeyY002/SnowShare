@@ -24,8 +24,11 @@ await run(async()=>{
     'gap-classic-stale','gap-old-stale','gap-current-stale',
     'claim-classic-stale','aged-classic-stale'];
   const previous=BUILD_VERSION.version==='2.7.2';
-  for(const mode of previous?intervening:older?extra:['after','stale','two','withdraw','switch','old-sync','large',...extra,...intervening]){
-    const claim=mode.startsWith('claim-'),aged=mode.startsWith('aged-');
+  const early=['early-classic-stale','early-old-stale','early-current-stale'];
+  const previousGap=BUILD_VERSION.version==='2.7.3';
+  for(const mode of previousGap?early:previous?intervening:older?extra:['after','stale','two','withdraw','switch','old-sync','large',...extra,...intervening,...early]){
+    const firstConflict=mode.startsWith('early-');
+    const claim=firstConflict||mode.startsWith('claim-'),aged=mode.startsWith('aged-');
     const plus=claim||aged||mode.startsWith('extra-'),between=mode.startsWith('gap-');
     const stale=mode.endsWith('stale'),odd=mode.startsWith('cent');
     const expenses=odd?[purchases[0],{...purchases[1],amount:1801,shares:{p3:901,p1:900}}]:purchases;
@@ -93,7 +96,7 @@ await run(async()=>{
           if(!first)return r.fallback();
           first=false;
           submitted();
-          if(between){
+          if(between||firstConflict){
             await send;const reply=await r.fetch();received();
             console.log('reply before undo, delivered after',mode,reply.status());
             await hold;return r.fulfill({response:reply});
@@ -110,6 +113,7 @@ await run(async()=>{
         await c.waitForSelector('#expenses-region');await latest(a,id);
         const joined=await read();assert.equal(joined.sync.revision,atOpen.sync.revision+1);
         assert.deepEqual(joined.expenses,atOpen.expenses);await c.context().close();
+        if(firstConflict){deliver();await returned;}
       }
       await remove(a);await a.waitForSelector(undo);
       const gap=await read();assert.deepEqual(gap.expenses,[expenses[0]]);
@@ -133,7 +137,7 @@ await run(async()=>{
         release();await blocked;await ready(b);
         const t=await read();
         console.log('delayed delete after undo',mode,total(t),t.expenses.map(r=>r.id));
-        if(previous && !mode.includes('current'))assert.equal(total(t),plus?2300:1800);
+        if((previous||previousGap) && !mode.includes('current'))assert.equal(total(t),plus?2300:1800);
         else if(before || older)assert.equal(total(t),1800);
         else {
           await b.waitForSelector('#form-error.visible');assert.match(await b.innerText('#form-error'),/核对/);
