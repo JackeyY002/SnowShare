@@ -25,7 +25,7 @@ await run(async()=>{
     await credit(three?'60.01':'10.01',three?1:0);
     if(paid){await net(p,[3899,-3899]);await payment(p);}
     if(mode==='settled'){
-      await action(p,'transfer');await p.selectOption('#paid-by',{index:1});await p.selectOption('#paid-to',{index:0});
+      await net(p,[3899,-3899]);await action(p,'transfer');await p.selectOption('#paid-by',{index:1});await p.selectOption('#paid-to',{index:0});
       await p.fill('#transfer-amount','45');await click(p,'#confirm-button');await modalClosed(p);
       await net(p,[-601,601]);
     }
