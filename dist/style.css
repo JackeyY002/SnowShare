@@ -312,3 +312,32 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 @media (pointer:fine) {#take-photo {display:none}}
 .modal-body:has(.entry-extras[open]),#expense-form:has(.entry-extras[open]) {display:block}
 #expense-form:has(.entry-extras[open]) .participants {overflow:visible}
+
+/* Expense details use the same sheet and scroll area as the editor. */
+.modal-head:has(.detail-back) {display:grid;grid-template-columns:1fr auto 1fr;gap:6px;padding-block:10px 4px}
+.modal-head .detail-back {margin:0 0 0 -9px;color:var(--blue)}
+.detail-back .icon {transform:rotate(180deg)}
+.modal-head:has(.detail-back) h2 {font-size:1rem}
+#edit-expense {font-size:1rem;justify-self:end;font-weight:550;margin-right:-4px}
+.detail-main,.detail-split,#expense-detail li {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.detail-main {margin-top:6px}
+.detail-main h3 {flex:1 1 5em;font-size:1.125rem;min-width:0;line-height:1.35}
+.detail-main>strong {font-size:1.375rem;max-width:100%;margin-left:auto}
+.detail-by,.detail-original {font-size:.875rem;color:var(--muted);margin-top:6px}
+.detail-split {margin-top:18px;padding-top:14px;border-top:1px solid var(--line);justify-content:space-between}
+.detail-split h3,.detail-note h3 {font-weight:550;font-size:.9rem;color:var(--muted)}
+.detail-split span {font-size:.875rem;color:var(--blue)}
+#expense-detail ul {margin:5px 0 0;padding:0;list-style:none}
+#expense-detail li {min-height:46px;row-gap:0;padding:5px 0}
+#expense-detail .avatar {width:30px;height:30px;font-size:.875rem}
+#expense-detail li span:not(.avatar) {flex:1 1 4em;min-width:0}
+#expense-detail li strong {font-weight:550;margin-left:auto;max-width:100%}
+.detail-mine {color:var(--blue);font-weight:550}
+.detail-note {padding-top:14px;border-top:1px solid var(--line);margin-top:8px}
+.detail-note p {white-space:pre-wrap;margin-top:4px}
+#detail-photo {padding:0;margin-top:6px;font-size:.9375rem}
+#detail-image {display:block;max-width:100%;margin:4px auto;border-radius:10px}
+@container (max-width:15em) {
+  #expense-detail .avatar {display:none}
+  .detail-main>strong {width:100%}
+}

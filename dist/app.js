@@ -553,7 +553,8 @@ function setPage(next) {
   window.scrollTo({top:0,behavior:'instant'});
 }
 
-function openModal(title, subtitle, body, footer = '', journey=viewId) {
+function openModal(title, subtitle, body, footer = '', journey=viewId, back='') {
+  intent.detail?.hidePhoto?.();
   dismissRestore();
   expenseDraft?.hidePhoto?.();
   modalJourney=journey;
@@ -571,7 +572,11 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
         .filter(Boolean).map(el=>'[data-edit-expense="'+CSS.escape(el.dataset.editExpense)+'"]');
     }
   }
-  modal.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button></div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
+  const controls=back
+    ? `<button class="icon-button detail-back" data-action="close-modal" aria-label="${back}">${icon('chevron')}</button>
+       <h2 id="modal-title">${title}</h2><button type="button" class="text-button" id="edit-expense">编辑</button>`
+    : `<div><h2 id="modal-title">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon('close')}</button>`;
+  modal.innerHTML = `<div class="modal-head">${controls}</div><div class="modal-body"><div class="storage-warning" id="edit-warning" hidden role="status">旅程已更新，请核对最新内容。</div><div id="form-error" class="error-message" role="alert"></div>${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
   for (const form of modal.querySelectorAll('form')) form.autocomplete='off';
   if (!modal.open) modal.showModal();
   else modal.querySelector('.modal-head button').focus({preventScroll:true});
@@ -579,6 +584,15 @@ function openModal(title, subtitle, body, footer = '', journey=viewId) {
 }
 function dismissModal() {
   if (!canDiscard()) return;
+  const detail=intent.detail;
+  if (detail?.from && !detail.paused && trip()?.me===detail.viewer && person(detail.from.id)) {
+    personalBill(detail.from.id);
+    const target=$('#modal .bill-expense[data-edit-expense="'+CSS.escape(detail.id)+'"]');
+    $('#modal .modal-body').scrollTop=detail.from.top;
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'nearest',behavior:'instant'});
+    return;
+  }
   if (returnToEditor && !intent.pending) {
     const {restore}=returnToEditor;
     returnToEditor=null;
@@ -587,7 +601,7 @@ function dismissModal() {
   }
   closeModal();
 }
-function closeModal() { expenseDraft?.hidePhoto?.(); modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
+function closeModal() { intent.detail?.hidePhoto?.(); expenseDraft?.hidePhoto?.(); modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
 function canDiscard() {
   if (saving) return false;
   if (intent.receiptExpired) return window.confirm('关闭会清空这次输入，不会重新提交。要关闭并核对最新账目吗？');
@@ -616,8 +630,145 @@ function applyCorrection(t,correction) {
   }
 }
 
+// Show only the saved shares. The person who paid may have no share, and
+// equal display amounts cannot recover the rounding order of an old receipt.
+function expenseDetail(id,from=null,notice='') {
+  const t=trip(), row=t?.expenses.find(e=>e.id===id);
+  if (!row) return notify('这笔记录已删除，请核对当前旅程。');
+  const refund=row.kind==='refund', source=refund && t.expenses.find(e=>e.id===row.refundOf);
+  const category=!refund && row.category!=='other' ? expenseMark(row) : '';
+  const involved=member=>Object.hasOwn(row.shares,member);
+  const priority=m=>m.id===t.me ? 0 : m.id===from?.id ? 1 : 2;
+  const members=t.members.filter(m=>involved(m.id)).sort((a,b)=>priority(a)-priority(b));
+  const split=refund?'抵扣':row.mode==='equal'?'平分':'分摊';
+  const mine=involved(t.me)?'':row.payer===t.me?(refund?'我仅代收':'我仅垫付'):(refund?'我未参与抵扣':'我未参与分摊');
+  const label=member=>esc(receiptName(member))+(member===t.me?'（我）':'');
+  const lines=members.map(({id})=>`<li${id===t.me?' class="detail-mine"':''}>
+    ${avatar(id)}<span>${label(id)}</span><strong>${money(row.shares[id])}</strong></li>`).join('');
+  const payer=refund?'收到退款':'垫付';
+  openModal(refund?'退款详情':'支出详情','',`
+    <div id="expense-detail">
+      <div class="detail-main">${category}<h3>${esc(row.title)}</h3>
+        <strong>${money(signed(row))}</strong></div>
+      <p class="detail-by"><time>${row.date}</time> · ${label(row.payer)}${payer}</p>
+      ${source?`<p class="detail-original">原单 · ${source.date} · ${esc(source.title)} ${money(source.amount)}</p>`:''}
+      <div class="detail-split"><h3>${members.length} 人${split}</h3>${mine?`<span>${mine}</span>`:''}</div>
+      <ul>${lines}</ul>
+      ${row.note.trim()?`<div class="detail-note"><h3>备注</h3><p>${esc(row.note)}</p></div>`:''}
+      ${row.photo?`<button id="detail-photo" class="text-button" aria-controls="detail-image" aria-expanded="false">查看小票</button>
+        <img id="detail-image" alt="这笔账的小票" hidden>`:''}
+    </div>`,'',t.id,from?'返回个人账单':'返回支出列表');
+  const detail=intent.detail={id,from,viewer:t.me};
+  if (row.photo) wireDetailPhoto(detail,t,row);
+  const edit=$('#edit-expense');
+  edit.onclick=async()=>{
+    if (saving || detail.paused || intent.detail!==detail) return;
+    edit.disabled=true;
+    try {
+      // A delayed edit must never reopen a dismissed detail or turn a
+      // deleted expense into a new one. Leave Back available during this read.
+      const current=trip();
+      const fresh=await liveSnapshot(()=>readTrip(current.id));
+      if (intent.detail!==detail || detail.paused || trip()?.id!==t.id) return;
+      if (fresh.sync.revision>trip().sync.revision) {
+        epoch++;
+        applyTrip(fresh);
+        reconcileDetail(current,detail);
+      }
+      if (intent.detail===detail && fresh.sync.revision===trip().sync.revision) expenseModal(id);
+    } catch(err) {
+      if (intent.detail!==detail || detail.paused) return;
+      if (err.status===404) epoch++;
+      showFailure(err);
+    } finally {
+      if (edit.isConnected) edit.disabled=false;
+    }
+  };
+  if (notice) detailNotice(notice);
+  if (uncertain || offline) {
+    detailNotice('暂时无法核对最新账目。');
+    refresh();
+  }
+}
+
+function detailNotice(text) {
+  const warning=$('#edit-warning');
+  warning.textContent=text;
+  warning.hidden=false;
+}
+
+// A preview has no draft to protect. Unlike a live editor, follow the current
+// directory snapshot and require another explicit Edit if the receipt changed.
+function reconcileDetail(before,detail) {
+  const t=trip(), find=book=>book?.expenses.find(e=>e.id===detail.id);
+  const row=find(t), previous=find(before);
+  if (!row || t.me!==detail.viewer) {
+    closeModal();
+    notify(!row?'这笔记录已删除。':'旅程中的身份已变更，请重新核对。');
+    return;
+  }
+  const source=(t,e)=>e?.refundOf && t.expenses.find(r=>r.id===e.refundOf);
+  const changed=!same(row,previous) || !same(source(t,row),source(before,previous)) ||
+    !same(t.members,before.members) || t.currency!==before.currency;
+  if (changed || detail.paused) {
+    expenseDetail(detail.id,detail.from,changed?'这笔账有更新，请核对最新内容。':'');
+  }
+}
+
+function pauseDetail() {
+  const detail=intent.detail;
+  if (!detail) return;
+  detail.paused=true;
+  detail.hidePhoto?.();
+  $('#expense-detail').replaceChildren();
+  $('#edit-expense').hidden=true;
+  detailNotice('请联网核对当前旅程。');
+}
+
+function wireDetailPhoto(detail,t,row) {
+  const button=$('#detail-photo'),img=$('#detail-image');
+  let generation=0, url;
+  detail.hidePhoto=()=>{
+    generation++;
+    if (url) URL.revokeObjectURL(url);
+    url=null;
+    img.hidden=true;
+    img.removeAttribute('src');
+    button.setAttribute('aria-expanded','false');
+    button.textContent='查看小票';
+  };
+  button.onclick=async()=>{
+    if (detail.paused || intent.detail!==detail) return;
+    if (button.getAttribute('aria-expanded')==='true') return detail.hidePhoto();
+    const turn=++generation;
+    button.textContent='取消查看';
+    button.setAttribute('aria-expanded','true');
+    $('#form-error').classList.remove('visible');
+    try {
+      const blob=await liveSnapshot(()=>cloud.readPhoto(t.id,row));
+      if (intent.detail!==detail || generation!==turn) return;
+      url=URL.createObjectURL(blob);
+      img.src=url;
+      img.hidden=false;
+      button.textContent='收起小票';
+      img.scrollIntoView({block:'nearest'});
+    } catch(err) {
+      if (intent.detail!==detail) return;
+      if (err.status===404) {
+        epoch++;
+        showFailure(err);
+      } else if (turn===generation) {
+        detail.hidePhoto();
+        formError(err);
+        if (err.status===410) refresh();
+      }
+    }
+  };
+}
+
 function expenseModal(id,refundOf) {
   const t=trip(), existing=t.expenses.find(e=>e.id===id);
+  if (id && !existing) return notify('这笔记录已删除，请核对当前旅程。');
   const sourceId=refundOf || existing?.refundOf;
   const source=sourceId && t.expenses.find(e=>e.id===sourceId);
   if (sourceId && (!source || !entries.openRefund)) return notify('请刷新旅程后再记退款。');
@@ -1443,6 +1594,7 @@ function personalBill(id) {
     <h3 class="bill-title">费用明细 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
     ${records.length?`<h3 class="bill-title">转账记录</h3>${records.map(line=>`<p>${esc(line)}</p>`).join('')}`:''}`,
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
+  intent.bill=id;
   $('#copy-bill').onclick=()=>work(async()=>{
     if (!await currentForCopy(t)) return;
     const text=statementText(t,[...statement,'']);
@@ -1575,7 +1727,8 @@ document.addEventListener('click',event=>{
     else if(el.dataset.revoke) confirmBinding(el.dataset.revoke,'revoke');
     else if(el.dataset.page) setPage(el.dataset.page);
     else if(el.dataset.trip) enterJourney(el.dataset.trip);
-    else if(el.dataset.editExpense) expenseModal(el.dataset.editExpense);
+    else if(el.dataset.editExpense) expenseDetail(el.dataset.editExpense,
+      intent.bill ? {id:intent.bill,top:$('#modal .modal-body').scrollTop} : null);
     else if(el.dataset.settle!==undefined) confirmSettlement(Number(el.dataset.settle));
     else if(el.dataset.undoTransfer) undoTransfer(el.dataset.undoTransfer);
     else if(el.dataset.deleteExpense) deleteExpense(el.dataset.deleteExpense);
@@ -1639,6 +1792,7 @@ $('#modal').addEventListener('click',event=>{
 });
 $('#modal').addEventListener('close',()=>{
   if (!$('#modal').open) {
+    intent.detail?.hidePhoto?.();
     expenseDraft?.hidePhoto?.();
     returnToEditor=null;edited=false;intent={};expenseDraft=null;
     if ($('#invite-link')) checkFirstEntries();
@@ -2175,7 +2329,8 @@ function paintConnection() {
 }
 function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
   const resumeReview=verifyExitReturn;
-  if (resumeReview && (checkedAt!==pageChange || offline || document.hidden)) return;
+  const detail=intent.detail;
+  if ((detail || resumeReview) && (checkedAt!==pageChange || offline || document.hidden)) return;
   verifyExitReturn=false;
   const lostView=viewId && !ids.has(viewId);
   const modal=$('#modal').open;
@@ -2200,7 +2355,7 @@ function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
     if (modal && modalJourney===viewId) closeModal();
     viewId=null;
     notify('这趟旅程已删除或不再共享');
-  } else if (modal && viewId && modalJourney===viewId && latest) {
+  } else if (modal && !detail && viewId && modalJourney===viewId && latest) {
     // Keep the edit's base snapshot until it closes. Other trips must still
     // disappear from memory promptly when access is withdrawn.
     trips[trips.indexOf(latest)]=current;
@@ -2230,6 +2385,10 @@ function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
   state.trips=trips;
   if (!trips.some(t=>t.id===state.active)) state.active=trips.at(-1)?.id || null;
   if (changed || screen!=='ready' || !$('#journeys') && !viewId) render();
+  if (detail && intent.detail===detail) {
+    if (uncertain) detailNotice('暂时无法核对这笔记录，请联网后再试。');
+    else reconcileDetail(current,detail);
+  }
 }
 async function refresh() {
   if (screen!=='ready' || document.hidden || offline) return;
@@ -2310,6 +2469,8 @@ for(const event of ['pagehide','offline','online']) window.addEventListener(even
 document.addEventListener('visibilitychange',dismissRestore);
 for (const event of ['pagehide','offline']) window.addEventListener(event,()=>expenseDraft?.hidePhoto?.());
 document.addEventListener('visibilitychange',()=>expenseDraft?.hidePhoto?.());
+document.addEventListener('visibilitychange',pauseDetail);
+window.addEventListener('offline',pauseDetail);
 window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
 window.addEventListener('offline',()=>{pageChange++;offline=true;paintConnection();});
 document.addEventListener('visibilitychange',()=>{pageChange++;updateManualCopy();if(!document.hidden)refresh();});
