@@ -676,7 +676,7 @@ function nameForm() {
     </div>
     <div class="field">
       <label for="my-name">我的昵称</label>
-      <input id="my-name" maxlength="24" placeholder="朋友怎么称呼你？" value="${esc(nickname)}" required>
+      <input id="my-name" maxlength="24" enterkeyhint="next" placeholder="朋友怎么称呼你？" value="${esc(nickname)}" required>
     </div>
     <div class="field">
       <label for="trip-members">同行朋友<span class="optional">（选填）</span></label>
@@ -729,10 +729,13 @@ function setupNames() {
     }
   };
   $('#trip-form').oninput=()=>$('#form-error').classList.remove('visible');
-  $('#trip-name').onkeydown=event=>{
-    if(event.key==='Enter' && !event.isComposing && event.keyCode!==229){
-      event.preventDefault();$('#my-name').focus();$('#my-name').select();
-    }
+  const nickname=$('#my-name');
+  $('#trip-name').onkeydown=nickname.onkeydown=event=>{
+    if (event.key!=='Enter' || event.isComposing || event.keyCode===229) return;
+    event.preventDefault();
+    if (event.currentTarget!==nickname) { nickname.focus();nickname.select(); }
+    else if (nickname.value.trim()) input.focus();
+    else formError('请填写你的昵称。');
   };
   input.oninput=event=>{
     add.disabled=!input.value.trim();
