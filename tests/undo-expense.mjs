@@ -17,7 +17,7 @@ const remove=async(p,id='second')=>{
   await click(p,'[data-edit-expense="'+id+'"]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
 };
 await run(async()=>{
-  for(const mode of ['two','other-add','lost','changed','background','navigate','discard','uncertain','payment','credit','personal']){
+  for(const mode of ['two','other-add','lost','unsent','changed','background','navigate','discard','uncertain','payment','credit','personal','same-delete','other-pay']){
     const key='undo-'+mode;
     const paid=[{id:'pay',from:'p3',to:'p1',amount:900,date:'2027-01-01'}];
     const transfers=mode==='payment'?paid:[];
@@ -34,6 +34,13 @@ await run(async()=>{
     await p.route('**/api/books/*',async r=>{
       if(r.request().method()!=='PUT')return r.fallback();
       writes++;
+      if(mode==='unsent' && writes===2)return r.abort();
+      if((mode==='same-delete' || mode==='other-pay') && writes===1){
+        const old=await read(),updated=sharedData(old);
+        if(mode==='same-delete')updated.expenses.pop();
+        else updated.transfers.push({id:'another',from:'p2',to:'p4',date:'2027-01-01',amount:559});
+        await api(path,'PUT',{trip:updated,revision:old.sync.revision,writeId:randomUUID()});
+      }
       if((mode==='lost' && writes===2)||(mode==='uncertain' && writes===1)){
         assert((await r.fetch()).ok());return r.abort();
       }
@@ -42,7 +49,7 @@ await run(async()=>{
     await remove(p,mode==='credit'?'credit':'second');
     if(mode==='uncertain'){await p.waitForSelector('#form-error.visible');await click(p,'#confirm-button');}
     await modalClosed(p);await ready(p);
-    assert.deepEqual((await read()).expenses,expenses.slice(0,-1));assert.equal(writes,1);
+    assert.deepEqual((await read()).expenses,expenses.slice(0,-1));assert.equal(writes,mode==='other-pay'?2:1);
     if(before){
       assert(!await p.isVisible(undo));await expense(p,'18','',null);await save(p);
       const fresh=await latest(p,id);const last=fresh.expenses.at(-1);
@@ -50,14 +57,21 @@ await run(async()=>{
       await net(p,[2250,-1350,-450,-450]);
       console.log('BEFORE same total 3600 cents, new date',last.date,'new ID, wrong balances 2250 -1350 -450 -450');break;
     }
-    if(mode==='uncertain'){
-      assert(!await p.isVisible(undo));console.log('PASS no recovery on uncertain deletion');
+    if(['uncertain','same-delete','other-pay'].includes(mode)){
+      assert(!await p.isVisible(undo));console.log('PASS no recovery on changed or uncertain deletion',mode);
+      if(mode==='other-pay')assert.deepEqual((await read()).transfers.map(r=>r.amount),[559]);
     } else {
       await p.waitForSelector(undo);await fit(p);
       if(mode==='two'){
         await p.setViewportSize({width:320,height:440});await p.evaluate(()=>document.documentElement.style.fontSize='200%');
         await fit(p);await shot(p,'undo-large');await p.evaluate(()=>document.documentElement.style.fontSize='100%');
-        await p.setViewportSize({width:320,height:844});await shot(p,'undo-entry');
+        await p.setViewportSize({width:320,height:844});
+        await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await p.waitForFunction(()=>{
+          const b=document.querySelector('.add-zone').getBoundingClientRect();
+          return b.height>0 && b.bottom<=innerHeight+1 && b.top>0;
+        });
+        await shot(p,'undo-entry');
       }
       if(['background','navigate','discard'].includes(mode)){
         if(mode==='background')await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
@@ -74,10 +88,15 @@ await run(async()=>{
       } else {
         await click(p,undo);
         if(mode==='lost'){
+          // The server already committed. A normal foreground read can show
+          // the restored ID before a person could retry it.
+          await p.waitForSelector('.expense-row[data-edit-expense=second]');
+        }
+        if(mode==='unsent'){
           await p.waitForFunction(()=>/核对/.test(document.querySelector('#restore-expense')?.textContent));
           await click(p,undo);
         }
-        await p.waitForSelector(undo,{state:'hidden'});assert.equal(writes,2);
+        await p.waitForSelector(undo,{state:'hidden'});assert.equal(writes,mode==='unsent'?3:2);
         const t=await latest(p,id);
         assert.deepEqual(t.expenses,expenses);assert.deepEqual(t.transfers,transfers);
         assert.equal(t.sync.revision,3);
