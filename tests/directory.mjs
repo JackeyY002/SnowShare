@@ -130,4 +130,60 @@ await run(async()=>{
   assert(!/一起滑雪/.test(await editor.innerText('body')));
   await inspect(editor);
   console.log('PASS unrelated revocation keeps private expense and new-trip drafts, pre-opened backup excludes revoked trip');
+
+  // Hold the last result from the second page. A foreground signal during
+  // pagination must invalidate the session even after an otherwise good read.
+  const pager=await device('count20');
+  await pager.goto(url);await pager.waitForSelector('.journey');await ready(pager);
+  let last,release,seen=0;
+  const paused=new Promise(done=>last=done), resume=new Promise(done=>release=done);
+  await pager.route('**/api/books/*',async route=>{
+    if(++seen!==8)return route.fallback();
+    const response=await route.fetch();
+    last();await resume;await route.fulfill({response});
+  });
+  await pager.locator('[data-action=older-trips]').click();
+  await Promise.race([paused,pager.waitForFunction(()=>false,null,{timeout:6000})]);
+  await pager.context().setExtraHTTPHeaders({});
+  await pager.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  release();
+  await pager.waitForSelector('a[href^="/signin-with-chatgpt"]');
+  assert.equal(seen,8);
+  assert(!/雪季/.test(await pager.innerText('body')));
+  await inspect(pager);await pager.context().close();
+  console.log('PASS page two does not swallow a foreground sign-out while the last detail is delayed');
+
+  async function shareNew(user,title) {
+    const page=await device(user);
+    await page.goto(url);await register(page,'领队');await newBook(page,title);
+    await action(page,'share');await click(page,'#start-share');
+    const invite=await page.inputValue('#invite-link');await close(page);
+    return {page,invite};
+  }
+  const a=await shareNew('hostA','周五团'),b=await shareNew('hostB','周日团');
+  const skier=await device('joining');
+  await skier.goto(a.invite);await register(skier,'小雪');await click(skier,'#join-submit');
+  await skier.waitForSelector('#expenses-region');
+  await skier.goto(b.invite);await skier.waitForSelector('#join-name');
+  assert.match(await skier.innerText('main'),/周五团/);
+  await skier.fill('#join-name','飞雪');
+  await a.page.reload();await a.page.waitForSelector('.journey');await click(a.page,'.journey');
+  const otherPhone=await device('hostA');
+  await otherPhone.goto(url);await click(otherPhone,'.journey');
+  await action(otherPhone,'share');await otherPhone.waitForSelector('#copy-invite');
+  await action(a.page,'share');await click(a.page,'#disconnect');await click(a.page,'#confirm-button');
+  await refresh(otherPhone);
+  await otherPhone.waitForSelector('#copy-invite:disabled');
+  assert.equal(await otherPhone.inputValue('#invite-link'),'');
+  await refresh(skier);await skier.waitForSelector('#journeys');
+  assert.equal(await skier.inputValue('#join-name'),'飞雪');
+  assert(!/周五团/.test(await skier.innerText('body')));
+  await click(skier,'#join-submit');await skier.waitForSelector('#expenses-region');
+  assert.match(await skier.innerText('body'),/周日团/);
+  assert.match(await skier.getAttribute('.member-link','aria-label'),/我是飞雪/);
+  await skier.reload();await skier.waitForSelector('.journey');
+  assert.equal(await skier.locator('.journey').count(),1);
+  assert.match(await skier.innerText('body'),/周日团/);
+  await inspect(skier);
+  console.log('PASS stop sharing A invalidates its old link on owner device two, while joining B preserves name');
 });

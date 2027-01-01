@@ -22,7 +22,9 @@ await run(async()=>{
     assert.match(text,/雪场停车/);assert.match(text,/冬支付 \$36\.00/);
     assert(!text.includes('55.21'));
     await fit(p);
-    if(via==='button') {await shot(p,'delete');await click(p,'.modal-foot [data-action=close-modal]');}
+    if(via==='button') {
+      assert.equal(await p.locator('#confirm-button').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(181, 45, 49)');
+      await shot(p,'delete');await click(p,'.modal-foot [data-action=close-modal]');}
     if(via==='escape')await p.keyboard.press('Escape');
     if(via==='outside')await p.mouse.click(1,1);
     await p.waitForSelector('#expense-form');
@@ -48,6 +50,15 @@ await run(async()=>{
   await click(p,'[data-undo-transfer]');await click(p,'#confirm-button');await modalClosed(p);
   assert.equal(await p.locator('[data-undo-transfer]').count(),0);
   await fit(p);await inspect(p);await shot(p,'balances');
+  await p.reload();await p.waitForSelector('.journey');await ready(p);
+  await fit(p);await shot(p,'phone-home');
+  await p.evaluate(()=>document.documentElement.style.fontSize='200%');
+  await fit(p);await shot(p,'phone-large-home');
+  await click(p,'.journey');await fit(p);
+  await action(p,'add-expense');await fit(p);await shot(p,'phone-large-form');
+  await p.setViewportSize({width:320,height:440});
+  await fit(p);await p.fill('#expense-amount','44');await shot(p,'phone-keyboard');
+  await p.context().close();
   console.log('PASS clear selection, attendee summary, delete cancel by button, Escape and outside, same draft and focus, undo details');
 
   // Verify the same trip after a fresh desktop sign-in.
