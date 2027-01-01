@@ -46,21 +46,18 @@ export function mergeTrip(base, local, remote) {
     names.set(key,m.id);
   }
   // The payer and recipient can independently confirm a single real-world transfer.
-  // Items with a common ID are already accounted for, even after a lost response.
-  function separateAdds(key) {
-    const before = new Set(base[key].map(p=>p.id));
-    const mine = new Set(local[key].map(p=>p.id));
-    const theirs = new Set(remote[key].map(p=>p.id));
-    return [local[key].filter(p=>!before.has(p.id) && !theirs.has(p.id)),
-      remote[key].filter(p=>!before.has(p.id) && !mine.has(p.id))];
-  }
-  const [myPayments, otherPayments] = separateAdds('transfers');
-  const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
+  // Compare a fresh local ID only with newly matching cloud records. Another
+  // skier can turn an older expense into a match by correcting its amount.
   let ambiguous = false;
   let otherPaymentDate, counterpart;
-  function matches(mine, others, key, offsets=[0], compatible) {
+  function matches(field,key,offsets,compatible=()=>true) {
+    const before=new Map(base[field].map(row=>[row.id,row]));
+    const theirs=new Set(remote[field].map(row=>row.id));
+    const mine=local[field].filter(row=>!before.has(row.id) && !theirs.has(row.id));
+    if (!mine.length) return [];
     const index = new Map();
-    for (const row of others) {
+    for (const row of remote[field]) {
+      if (same(row,before.get(row.id))) continue;
       const id=key(row);
       if (!index.has(id)) index.set(id,[]);
       index.get(id).push(row);
@@ -70,7 +67,11 @@ export function mergeTrip(base, local, remote) {
       for (const offset of offsets) {
         const group=index.get(key(row,offset));
         if (!group) continue;
-        const candidates=compatible ? group.filter(other=>compatible(row,other)) : group;
+        const candidates=group.filter(other=>{
+          if (!compatible(row,other)) return false;
+          const old=before.get(other.id);
+          return !old || !compatible(row,old) || !offsets.some(n=>key(row,n)===key(old));
+        });
         if (!candidates.length) continue;
         count+=candidates.length;
         counterpart=candidates[0];
@@ -83,14 +84,14 @@ export function mergeTrip(base, local, remote) {
     return possible;
   }
   // A payer and recipient in different time zones can post the same payment a day apart.
-  const duplicates = matches(myPayments, otherPayments, paymentKey, [0,-1,1]);
+  const paymentKey = (p,offset=0)=>JSON.stringify([p.from,p.to,Date.parse(p.date)/86400000+offset,p.amount]);
+  const duplicates = matches('transfers',paymentKey,[0,-1,1]);
   if(duplicates.length) conflicts.push('疑似重复转账');
-  const [myExpenses, otherExpenses] = separateAdds('expenses');
   // Titles are optional. Equal financial details with one generic label
   // call for a decision, never automatic removal of an equal second receipt.
   const expenseKey = e=>JSON.stringify([e.kind || 'expense',e.payer,e.date,e.amount,
     Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
-  const repeatedExpenses = matches(myExpenses, otherExpenses, expenseKey,[0],(a,b)=>{
+  const repeatedExpenses = matches('expenses',expenseKey,[0],(a,b)=>{
     const first=nicknameKey(a.title),second=nicknameKey(b.title);
     const fallback=a.kind==='refund'?'退款':'支出';
     return first===second || !first || !second || first===fallback || second===fallback;

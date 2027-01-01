@@ -104,6 +104,8 @@ dialog {
 }
 dialog[open] {display:flex;flex-direction:column}
 dialog::backdrop {background:#0b244957;backdrop-filter:blur(3px)}
+/* A friend may receive a screenshot of this one statement. */
+dialog:has(.personal-summary, #personal-copy)::backdrop {background:var(--bg);backdrop-filter:none}
 .modal-head,.modal-foot {padding:18px 24px;flex-shrink:0}
 .modal-head {padding-bottom:10px}
 .modal-head h2 {font-size:1.25rem}

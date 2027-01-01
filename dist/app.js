@@ -3,7 +3,7 @@ import * as entries from './entry.js';
 import { validateState, total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
-import { nicknameKey } from './shared.js';
+import { nicknameKey, same } from './shared.js';
 import { request, forgetAccount, readTrip, listTrips, directory, createTrip, saveTrip, changeTrip, invitePattern, verifySuggestion } from './sync.js';
 import { migrate, restoreBackup } from './migration.js';
 const $ = selector => document.querySelector(selector);
@@ -31,7 +31,7 @@ let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, i
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose, returnToEditor, modalJourney=null;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
-let refreshQueued=false;
+let refreshQueued=false, reviewedExpense=null;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
@@ -113,6 +113,7 @@ async function updateTrip(mutator) {
   const current=trip(), next=structuredClone(current);
   mutator(next);
   const updated = await saveTrip(current,next,intent,true);
+  reviewedExpense=null;
   applyTrip(updated);
   if (intent.reviewed) notify('已核对云端，显示最新记录。没有重复提交。');
   return !intent.reviewed;
@@ -279,9 +280,10 @@ function expenses(t) {
     const split = n===1 && e.mode==='equal' && t.members.length>1 && Object.hasOwn(e.shares,t.me) ? '仅你分摊 · 可修改' : n<t.members.length || e.mode!=='equal' ? `${n} 人 · ${personal}` : people;
     const date = last===e.date ? '' : `<h3 class="day">${e.date===dateToday?'今天':(e.date.slice(0,4)===dateToday.slice(0,4)?shortDate(e.date):e.date.replaceAll('-','.'))}</h3>`;
     last=e.date;
-    return `${date}<button class="expense-row" data-edit-expense="${e.id}">
+    const marked=reviewedExpense?.row.id===e.id;
+    return `${date}<button class="expense-row" data-edit-expense="${e.id}"${marked?' data-reconciled="true"':''}>
       ${avatar(payer.id)}
-      <span class="txn-title"><strong>${named?esc(e.title):summary}</strong>
+      <span class="txn-title">${marked?'<small class="receipt-tag">本次核对</small>':''}<strong>${named?esc(e.title):summary}</strong>
         <small>${named?summary+' · ':''}${split}</small>${hints.has(e.id)?'<small class="receipt-people">'+esc(hints.get(e.id))+'</small>':''}</span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
     </button>`;
@@ -326,8 +328,12 @@ function settlements(t) {
 }
 
 function render() {
+  // Keep the check visible across unrelated live additions, on this screen only.
+  const t=trip();
+  if (reviewedExpense && (screen!=='ready' || page!=='overview' || !viewId ||
+      reviewedExpense.book!==viewId || reviewedExpense.me!==t?.me ||
+      !same(reviewedExpense.row,t.expenses.find(e=>e.id===reviewedExpense.row.id)))) reviewedExpense=null;
   if (screen!=='ready') { renderAccount(); return; }
-  const t = trip();
   if (!viewId || !t) {
     viewId=null;
     reviewingExit=null;
@@ -410,7 +416,8 @@ function expenseModal(id) {
         else current.expenses[index]=expense;
       });
       const reference=intent.comparison && !intent.comparison.keep?intent.comparison.row.id:expense.id;
-      const present=checking && trip().expenses.some(e=>e.id===reference);
+      const present=checking && trip().expenses.find(e=>e.id===reference);
+      if (present) reviewedExpense={book:viewId,me:trip().me,row:present};
       closeModal();
       if (!existing || present) setPage('overview');
       if (checking) {
@@ -419,13 +426,7 @@ function expenseModal(id) {
           return;
         }
         const button=$('.expense-row[data-edit-expense="'+CSS.escape(reference)+'"]');
-        if(!button)return;
-        button.dataset.reconciled='true';
-        const tag=document.createElement('small');
-        tag.textContent='刚核对';
-        tag.className='receipt-tag';
-        button.querySelector('.txn-title').prepend(tag);
-        button.scrollIntoView({block:'nearest'});
+        button?.scrollIntoView({block:'nearest'});
       }
     },
   });
@@ -772,14 +773,18 @@ function holdEditor(focus) {
   const modal=$('#modal'), nodes=Array.from(modal.childNodes);
   const positions=['.modal-body','.participants'].map(selector=>[$(selector),$(selector)?.scrollTop]);
   const originalIntent=intent, dirty=edited;
-  return {dirty,restore(){
+  return {dirty,restore(moveFocus=true){
     modal.replaceChildren(...nodes);
     const form=modal.querySelector('form');
     if(form)form.inert=false;
     intent=originalIntent;
     edited=dirty;
     for (const [element,top] of positions) if (element) element.scrollTop=top;
-    $(focus)?.focus({preventScroll:true});
+    if (moveFocus) {
+      const target=$(focus);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
     refresh();
   }};
 }
@@ -804,7 +809,7 @@ function compareRecord(comparison) {
   const decide=keep=>{
     if(saving || returnToEditor!==editor)return;
     returnToEditor=null;
-    editor.restore();
+    editor.restore(false);
     intent.comparison={...comparison,keep};
     $(transfer?'#confirm-button':'.save-expense').click();
   };
