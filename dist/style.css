@@ -159,8 +159,8 @@ input#expense-title:focus {box-shadow:inset 0 -2px var(--blue);border-radius:0}
 }
 .participant:last-child,.member-row:last-child {border-bottom:0}
 .participant .avatar,.member-row .avatar {width:31px;height:31px;font-size:.875rem}
-.participant:not(:has(:checked)) .person-name {color:var(--muted)}
-.participant:not(:has(:checked)) .avatar {opacity:.6}
+.participant:not(.credit-share):not(:has(:checked)) .person-name {color:var(--muted)}
+.participant:not(.credit-share):not(:has(:checked)) .avatar {opacity:.6}
 .share-value {font-weight:550;font-size:.9375rem}
 .old-note {padding-block:12px}
 .member-row {min-height:52px;border-bottom:1px solid var(--line);gap:8px}
@@ -264,7 +264,5 @@ input#expense-title:focus {box-shadow:inset 0 -2px var(--blue);border-radius:0}
 
 /* Refunds use the people on the original receipt, not a new checklist. */
 .credit-share {cursor:default}
-.credit-share .person-name {color:var(--ink)}
-.credit-share .avatar {opacity:1}
 .modal-foot:has(#record-refund) {flex-wrap:wrap}
 .modal-foot:has(#record-refund) .save-expense {flex:1 0 auto}
