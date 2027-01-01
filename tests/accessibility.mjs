@@ -14,6 +14,9 @@ await run(async()=>{
   await inspect(guest);
   async function check(p,name) {
     await ready(p);await shot(p,name);await fit(p);
+    if(await p.locator('dialog[open] #modal-title').count()){
+      assert(await p.locator('#modal-title').evaluate(n=>n.scrollHeight<=n.clientHeight+1),'clipped heading '+name);
+    }
     const bad=await p.evaluate(()=>{
       const pane=document.querySelector('dialog[open]') || document.querySelector('main');
       return [...pane.querySelectorAll('button,summary,select,.modal-body,.modal-foot')].filter(n=>{
