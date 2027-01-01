@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {demoState, balances} from '../dist/ledger.js';
+import {sharedData} from '../dist/shared.js';
+import {openDatabase} from '../services/sync/database.mjs';
+import {handleApi} from '../services/sync/api.js';
+function fixture(t) {
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  async function actor(id, register=true) {
+    const headers={'Content-Type':'application/json'};
+    if(id) Object.assign(headers,{'oai-authenticated-user-id':id,'oai-authenticated-user-email':id+'@example.invalid'});
+    const call=async (path,method='GET',data,status=200,extra={})=>{
+      const r=await handleApi(new Request('https://example.invalid/api/'+path,{method,headers:{...headers,...extra},body:JSON.stringify(data)}),db);
+      assert.equal(r.status,status,method+' '+path.split('/')[0]+' expected '+status+' got '+r.status);
+      assert.match(r.headers.get('cache-control'),/no-store/);
+      return r.json();
+    };
+    if(id) {
+      const me=await call('account');
+      headers['x-snowshare-account']=me.account;
+      if(register && !me.nickname) await call('account','POST',{nickname:id},201);
+    }
+    return call;
+  }
+  return {actor,db};
+}
+async function create(t) {
+  const {actor,db}=fixture(t);
+  const a=await actor('Anna'), b=await actor('Ben'), c=await actor('Chen');
+  const id=randomUUID(), path='books/'+id, join='join/'+id;
+  const trip=sharedData(demoState().trips[0]);
+  const input={trip,me:trip.members[0].id};
+  await a(path,'POST',input,201);
+  const invite=async (rev=1,action='invite')=>{
+    const {key}=await a(path,'PATCH',{action,revision:rev});
+    return {'x-snowshare-key':key};
+  };
+  return {a,b,c,actor,db,id,path,join,trip,input,invite};
+}
+test('未登录、未注册及账号切换后均拒绝读写',async t=>{
+  const {actor}=fixture(t);
+  const guest=await actor(null);
+  await guest('account','GET',undefined,401);
+  await guest('books','GET',undefined,401);
+  const first=await actor('New',false);
+  await first('books','GET',undefined,403);
+  await first('account','POST',{nickname:'  '},422);
+  await first('account','POST',{nickname:'小安'},201);
+  await first('account','POST',{nickname:'其他'},409);
+  await first('books','GET',undefined,401,{'x-snowshare-account':'stale'});
+  await first('account','PATCH',{nickname:'他人'},403,{origin:'https://others.invalid'});
+  await first('account','PATCH',{nickname:'小安2'});
+  const elsewhere=await actor('New');
+  assert.equal((await elsewhere('account')).nickname,'小安2');
+  await first('account','DELETE',{confirm:true});
+  assert.equal((await elsewhere('account')).nickname,null);
+});
+test('新设备恢复私有旅程，其他账号不可读写、冒领或删除',async t=>{
+  const {a,b,path,actor,id,input}=await create(t);
+  const a2=await actor('Anna');
+  assert.deepEqual((await a2('books')).books,[{id,revision:1}]);
+  assert.equal((await a2(path)).trip.sync.owner,true);
+  assert.deepEqual((await b('books')).books,[]);
+  await b(path,'GET',undefined,404);
+  await b(path,'PUT',{revision:1},404);
+  await b(path,'DELETE',{revision:1},404);
+  await b(path,'POST',input,409);
+  await a('account','DELETE',{confirm:true},409);
+  await a(path,'DELETE',{revision:1});
+  assert.deepEqual((await a2('books')).books,[]);
+  await a('account','DELETE',{confirm:true});
+});
+test('凭邀请只显示可选名单，一个成员只绑定一个账号，重开保留身份',async t=>{
+  const {a,b,c,path,join,invite,actor}=await create(t);
+  const key=await invite();
+  await b(join,'GET',undefined,404);
+  const pick=await b(join,'GET',undefined,200,key);
+  assert.equal(pick.members.length,5);
+  assert(!pick.expenses && !pick.trip);
+  await b(join,'POST',{revision:2,member:'p1'},409,key);
+  await b(join,'POST',{revision:2,member:'p2'},200,key);
+  await c(join,'POST',{revision:2,member:'p2'},409,key);
+  await c(join,'POST',{revision:3,member:'p2'},409,key);
+  const other=await actor('Ben');
+  assert((await other(join,'GET',undefined,200,key)).joined);
+  const {trip}=await other(path);
+  assert.equal(trip.me,'p2');
+  assert.equal(trip.sync.owner,false);
+  assert.equal((await a(path)).trip.me,'p1');
+  assert(!JSON.stringify(trip).includes(key['x-snowshare-key']));
+  await b(path,'PATCH',{revision:3,action:'identity',member:'p1'},409);
+  await b(path,'PATCH',{revision:3,action:'identity',member:'p3'});
+  assert.equal((await other(path)).trip.me,'p3');
+  await b(path,'PATCH',{revision:4,action:'leave'});
+  await b(path,'GET',undefined,404);
+});
+test('成员改不了邀请，轮换和停止共享收回访问但保留原账',async t=>{
+  const {a,b,c,path,join,invite,trip}=await create(t);
+  const key=await invite();
+  await b(join,'POST',{revision:2,name:'林'},200,key);
+  const book=(await b(path)).trip;
+  assert.equal(balances(book)[book.me].net,0);
+  assert.deepEqual(book.expenses,trip.expenses);
+  await b(path,'PATCH',{revision:3,action:'rotate'},404);
+  await b(path,'DELETE',{revision:3},404);
+  await a(path,'PUT',{revision:3,trip,writeId:randomUUID()},422);
+  const key2=await invite(3,'rotate');
+  await b(path,'GET',undefined,404);
+  await c(join,'GET',undefined,404,key);
+  await c(join,'POST',{revision:4,member:'p2'},200,key2);
+  await a(path,'PATCH',{action:'stop',revision:5});
+  await c(path,'GET',undefined,404);
+  await c(join,'GET',undefined,404,key2);
+  assert.deepEqual((await a(path)).trip.expenses,trip.expenses);
+});
+test('无效金额、币种变更和损坏分摊不落库，写入回执防止重试覆盖',async t=>{
+  const {a,path,trip,input}=await create(t);
+  await a(path,'POST',input);
+  const bad=structuredClone(trip);
+  bad.expenses[0].amount++;
+  await a(path,'PUT',{revision:1,writeId:randomUUID(),trip:bad},422);
+  await a(path,'PUT',{revision:1,writeId:randomUUID(),trip:{...trip,currency:'CNY'}},422);
+  await a(path,'PUT',{revision:1,writeId:randomUUID(),trip:{...trip,name:'x'.repeat(524288)}},400);
+  const edit={revision:1,writeId:randomUUID(),trip:{...trip,name:'修改一'}};
+  await a(path,'PUT',edit);
+  await a(path,'PUT',{...edit,writeId:randomUUID()},409);
+  await a(path,'PUT',{revision:2,writeId:randomUUID(),trip:{...trip,name:'修改二'}});
+  await a(path,'PUT',edit);
+  const result=await a(path);
+  assert.equal(result.trip.name,'修改二');
+  assert.equal(result.trip.sync.revision,3);
+  assert(!JSON.stringify(result).includes(edit.writeId));
+});
+test('两人同时加入及名单变化必须重新核对，不覆盖另一个人的成员',async t=>{
+  const {a,b,c,path,join,invite}=await create(t);
+  const key=await invite();
+  await b(join,'POST',{revision:2,name:'Ada'},200,key);
+  await c(join,'POST',{revision:2,name:'李'},409,key);
+  await c(join,'POST',{revision:3,name:' aDA '},422,key);
+  await c(join,'POST',{revision:3,name:'李'},200,key);
+  assert.deepEqual((await a(path)).trip.members.slice(-2).map(m=>m.name),['Ada','李']);
+});
+test('旧版仅限已注册用户用原密钥只读恢复，旧写入口关闭',async t=>{
+  const {db,actor}=fixture(t);
+  const user=await actor('Mig');
+  const id=randomUUID(), key='5'.repeat(64);
+  const hash=createHash('sha256').update(key).digest('hex');
+  const old=sharedData(demoState().trips[0]);
+  db.prepare('INSERT INTO shared_trips VALUES(?,?,?,?,?,?)').bind(id,hash,hash,1,JSON.stringify(old),1).run();
+  await user('legacy/'+id,'GET',undefined,404);
+  const extra={'x-snowshare-key':key};
+  assert.deepEqual((await user('legacy/'+id,'GET',undefined,200,extra)).trip,old);
+  await user('legacy/'+id,'PUT',{},404,extra);
+  await user('trips/'+id,'PUT',{},404,extra);
+});

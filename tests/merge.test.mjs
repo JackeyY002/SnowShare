@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { demoState, settlementPlan, total } from '../dist/ledger.js';
+import { mergeTrip, sharedData } from '../dist/shared.js';
+test('同一支出双方各自新建才提示核对，仅标出本机新增的那笔', () => {
+  const { base } = installments();
+  const [old] = base.expenses;
+  const [a, b] = base.members.map(m => m.id);
+  const common = { ...old, id: randomUUID() };
+  const mine = { ...old, id: randomUUID() };
+  const theirs = { ...old, id: randomUUID(), kind: 'expense', mode: 'custom', shares: { [b]: 4000, [a]: 4000 } };
+  const withNew = (...added) => ({ ...base, expenses: [old, common, ...added] });
+  const local = withNew(mine);
+  const result = mergeTrip(base, local, withNew(theirs));
+  assert.deepEqual(result.conflicts, ['疑似重复支出']);
+  assert.deepEqual(result.repeatedExpenses, [mine]);
+  assert.deepEqual(result.merged.expenses.filter(e => e.id === mine.id), [mine]);
+  assert.deepEqual(result.merged.expenses.filter(e => e.id !== mine.id), withNew(theirs).expenses);
+
+  // Old and already shared IDs are not independent additions, even for identical amounts.
+  for (const other of [
+    withNew(), withNew(mine),
+    withNew({ ...theirs, title: '过路费' }),
+    withNew({ ...theirs, date: base.end }),
+    withNew({ ...theirs, payer: b }),
+    withNew({ ...theirs, kind: 'refund' }),
+    withNew({ ...theirs, amount: 8200, shares: { [a]: 4100, [b]: 4100 } }),
+    withNew({ ...theirs, shares: { [a]: 3999, [b]: 4001 } }),
+    withNew({ ...theirs, shares: { [b]: 8000 } }),
+  ]) {
+    const distinct = mergeTrip(base, local, other);
+    assert.deepEqual(distinct.conflicts, []);
+    assert.deepEqual(distinct.repeatedExpenses, []);
+    const ids = new Set([...local.expenses, ...other.expenses].map(e => e.id));
+    assert.equal(distinct.merged.expenses.length, ids.size);
+    assert.deepEqual(new Set(distinct.merged.expenses.map(e => e.id)), ids);
+  }
+});
+
+test('同一笔转账双方同时登记时，要求核对，不能自动算两次', () => {
+  const base=sharedData(demoState().trips[0]);
+  const local=structuredClone(base), remote=structuredClone(base);
+  const p={from:base.members[1].id,to:base.members[0].id,date:'2027-01-02',amount:12000};
+  local.transfers.push({...p,id:randomUUID()});
+  remote.transfers.push({...p,id:randomUUID()});
+  const merged=mergeTrip(base,local,remote);
+  assert.equal(merged.conflicts.length,1);
+  assert.equal(merged.duplicates[0].id,local.transfers[0].id);
+  remote.transfers[0].amount++;
+  assert.equal(mergeTrip(base,local,remote).conflicts.length,0);
+});
+
+function installments() {
+  const base = sharedData(demoState().trips[0]);
+  base.members = base.members.slice(0, 2);
+  const [a, b] = base.members.map(m => m.id);
+  base.expenses = [{
+    id: randomUUID(), title: '停车费', category: 'other', date: base.start, payer: a,
+    amount: 8000, mode: 'equal', values: {}, shares: { [a]: 4000, [b]: 4000 }, note: '',
+  }];
+  const payment = () => ({ id: randomUUID(), from: b, to: a, amount: 2000, date: base.end });
+  const first = payment(), second = payment();
+  return { base, first, second, payment };
+}
+
+test('同向等额转账分别登记在相邻两天需核对，相隔两天则保留两笔', () => {
+  const { base, first, second } = installments();
+  const late = { ...second, date: '2027-01-01' };
+  for (const [date, adjacent] of [['2026-12-31', true], ['2026-12-30', false]]) {
+    const early = { ...first, date };
+    for (const [mine, theirs] of [[early, late], [late, early]]) {
+      const result = mergeTrip(base, { ...base, transfers: [mine] }, { ...base, transfers: [theirs] });
+      assert.deepEqual(result.conflicts, adjacent ? ['疑似重复转账'] : []);
+      assert.deepEqual(result.duplicates, adjacent ? [mine] : []);
+      assert.deepEqual(result.merged.transfers, [theirs, mine]);
+      if (!adjacent) assert.deepEqual(settlementPlan(result.merged), []);
+    }
+  }
+});
+
+test('同一支出或转账一端新记一笔、另一端新记两笔时不可按一对一处理', () => {
+  const { base, payment } = installments();
+  const expense = () => ({ ...base.expenses[0], id: randomUUID() });
+  for (const [key, make, matches] of [
+    ['expenses', expense, 'repeatedExpenses'],
+    ['transfers', payment, 'duplicates'],
+  ]) {
+    const one = [make()], two = [make(), make()];
+    const add = rows => ({ ...base, [key]: [...base[key], ...rows] });
+    assert.equal(mergeTrip(base, add(one), add([two[0]])).ambiguous, false);
+    for (const [mine, theirs] of [[one, two], [two, one]]) {
+      const result = mergeTrip(base, add(mine), add(theirs));
+      assert.equal(result.ambiguous, true);
+      assert.equal(result.conflicts.length, 1);
+      assert.deepEqual(result[matches], mine);
+      assert.deepEqual(result.merged[key], [...base[key], ...theirs, ...mine]);
+    }
+  }
+});
+
+test('第一笔已有共同 ID，只有双方各自登记的第二笔等额付款需要核对', () => {
+  const { base, first, second, payment } = installments();
+  const mine = { ...base, transfers: [first, second] };
+  const theirs = { ...base, transfers: [structuredClone(first), payment()] };
+  const result = mergeTrip(base, mine, theirs);
+  assert.equal(result.conflicts.length, 1);
+  assert.deepEqual(result.duplicates.map(p => p.id), [second.id]);
+  const once = result.merged.transfers.filter(p => p.id !== result.duplicates[0].id);
+  assert.deepEqual(once, theirs.transfers);
+  assert.deepEqual(settlementPlan({ ...base, transfers: once }), []);
+});
