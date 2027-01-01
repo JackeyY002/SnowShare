@@ -73,8 +73,11 @@ await run(async()=>{
   const rows=await p.locator('.expense-row').allInnerTexts();
   assert.equal(rows[1]===rows[2],before);
   if(!before){
-    assert(rows[1].includes('星')&&!rows[1].includes('月'));
-    assert(rows[2].includes('月')&&!rows[2].includes('星'));
+    // The row's accessible date contains 月 even when the guest 月 sat out.
+    const hints=await p.locator('.expense-row .receipt-people').allInnerTexts();
+    assert.equal(hints.length,3);
+    assert(hints[1].includes('星')&&!hints[1].includes('月'));
+    assert(hints[2].includes('月')&&!hints[2].includes('星'));
   }
   for(const title of ['去程','返程','过路','过路']){
     await expense(p,'75',title,null,title==='返程'?[1,2,3,6]:[1,2,3,5]);await save(p);
