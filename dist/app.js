@@ -1070,11 +1070,11 @@ function compareRecord(comparison) {
   $('#compare-both').onclick=()=>decide(true);
 }
 
-function confirmSettlement(index) {
+function confirmSettlement(index,whole) {
   const t=trip(), p=settlementPlan(t)[index];
   if(index!==undefined && !p) return;
   const options = id=>t.members.map(m=>`<option value="${m.id}" ${m.id===id?'selected':''}>${esc(m.name)}</option>`).join('');
-  const parties = p ? `<strong>${esc(receiptName(p.from))}</strong> 支付给 <strong>${esc(receiptName(p.to))}</strong>，待付 ${money(p.amount)}。可分次记录。`
+  const parties = p ? `<strong>${esc(receiptName(p.from))}</strong> 支付给 <strong>${esc(receiptName(p.to))}</strong>，待付 ${money(p.amount)}。分次付款请逐笔记。`
     : `<div class="field-row"><div class="field"><label for="paid-by">付款人</label><select id="paid-by">${options(t.me)}</select></div>
       <div class="field"><label for="paid-to">收款人</label><select id="paid-to">${options(t.members.find(m=>m.id!==t.me)?.id)}</select></div></div>`;
   const transferId=uid();
@@ -1084,15 +1084,30 @@ function confirmSettlement(index) {
     if(from===to || !from || !to) throw new Error('请选不同的付款人和收款人。');
     if (!amount) throw new Error('请填写大于零的实付金额。');
     if (p && amount>p.amount) {
-      if (intent.pending) throw new Error('上次转账仍待核对，请恢复原金额后重试，别重复补记。');
-      throw new Error('这里可记不超过待付款 '+money(p.amount)+' 的金额。若一次付了 '+money(amount)+'，请在「补记转账」按实际付款人记一整笔，不要拆开。');
+      if (intent.pending || intent.writeId || intent.comparison || intent.receiptExpired)
+        throw new Error('上次转账仍待核对，请恢复原金额后重试，别重复补记。');
+      const next=$('#record-whole'), input=$('#transfer-amount');
+      next.hidden=false;
+      next.onclick=()=>work(async()=>{
+        if (!next.isConnected || next.hidden || intent.writeId || trip()!==t) return;
+        const fresh=await liveSnapshot(()=>readTrip(t.id));
+        if (!next.isConnected || next.hidden || trip()!==t) return;
+        if (fresh.me!==t.me || fresh.sync.revision!==t.sync.revision) {
+          throw new Error('账目或身份有变化，本次未记入。请关闭后核对最新余额。');
+        }
+        if (toCents(input.value,1_000_000_000_000)===amount) confirmSettlement(undefined,{suggestion:p,amount});
+      });
+      throw new Error('这里可记不超过待付款 '+money(p.amount)+' 的金额。若一次付了 '+money(amount)+'，请到「补记转账」核对双方，记一整笔。');
     }
     // Invalid local input has not started a payment. Pin the date only for
     // a valid attempt, then keep it across any late or missing response.
     const date=recordedDay();
     if(!validDate(date)) throw new Error('请填写转账日期。');
-    if (p && !intent.pending) {
-      intent.suggestion=p;
+    // Carry over the original debt check, not its suggested upper limit.
+    // Once sent, the same receipt must resolve before any new decision.
+    const suggestion=p || whole?.suggestion;
+    if (suggestion && !intent.pending) {
+      intent.suggestion=suggestion;
       const latest=await readTrip(t.id);
       if (latest.sync.revision!==t.sync.revision) {
         if (latest.transfers.some(item=>item.id===transferId)) {
@@ -1100,14 +1115,28 @@ function confirmSettlement(index) {
           notify('已确认这笔转账');
           return;
         }
-        verifySuggestion(latest,p);
+        verifySuggestion(latest,suggestion);
       }
     }
     if (await updateTrip(current=>current.transfers.push({from,to,amount,id:transferId,date}))) {
       notify('转账已记录，余额已更新');
     }
-  },`<div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
+  },`${p?'<button type="button" id="record-whole" class="text-button" hidden>去补记整笔</button>':''}
+    <div class="field"><label for="transfer-amount">实付金额 · ${t.currency}</label><input id="transfer-amount" inputmode="decimal" value="${p?(p.amount/100).toFixed(2):''}" placeholder="0.00"></div>
     <small>${p?'':'一张回单记一笔。'}只记录已完成的转账，不会扣款。</small>`);
+  if (p) {
+    const next=$('#record-whole');
+    $('#transfer-amount').oninput=()=>{
+      if (!next.hidden) $('#form-error').classList.remove('visible');
+      next.hidden=true;
+    };
+  } else if (whole) {
+    $('#paid-by').value=whole.suggestion.from;
+    $('#paid-to').value=whole.suggestion.to;
+    $('#transfer-amount').value=(whole.amount/100).toFixed(2);
+    $('#paid-by').focus({preventScroll:true});
+    edited=true;
+  }
 }
 
 // A delayed read started before a return to the foreground or a reconnect

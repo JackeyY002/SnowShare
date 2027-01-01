@@ -11,7 +11,7 @@ const enter=async(p,n)=>{
 };
 const half=[0,-5000,5000],covered=[5000,-5000,0],clear=[0,0,0];
 await run(async()=>{
-  for(const mode of ['one','two','separate','pending']){
+  for(const mode of process.argv[2]==='--default'?['default']:['one','two','separate','pending','correct','during','after','lost','before-send']){
     const a=await device('leader'+mode,320),c=await device('payee'+mode,390);
     await a.goto(url);await register(a,'安');await newBook(a,'替同车人一起付','博、晨');
     await action(a,'share');await click(a,'#start-share');const invite=await a.inputValue('#invite-link');await close(a);
@@ -36,7 +36,64 @@ await run(async()=>{
     let leader=0,received=0;
     a.on('request',r=>{if(r.method()==='PUT')leader++;});
     c.on('request',r=>{if(r.method()==='PUT')received++;});
-    if(mode==='pending'){
+    const carry=async()=>{
+      await click(a,'#record-whole');await a.waitForSelector('#paid-by');
+      assert.equal(await a.inputValue('#paid-by'),ids[0]);assert.equal(await a.inputValue('#paid-to'),ids[2]);
+      assert.equal(await a.inputValue('#transfer-amount'),'80.00');
+      assert.equal(await a.evaluate(()=>document.activeElement?.id),'paid-by');
+      assert.equal(leader,0);await fit(a);
+    };
+    if(mode==='default'){
+      await click(a,'[data-settle]');await a.fill('#transfer-amount','80');await confirm(a);
+      let discarded=0;
+      a.once('dialog',dialog=>{discarded++;return dialog.accept();});await close(a);await modalClosed(a);
+      await action(a,'transfer');
+      assert.equal(await a.inputValue('#paid-by'),ids[0]);assert.equal(await a.inputValue('#paid-to'),ids[1]);
+      assert.equal(await a.inputValue('#transfer-amount'),'');
+      await a.fill('#transfer-amount','80');await shot(a,'manual-default');await confirm(a);await modalClosed(a);
+      await verify(c,[8000],[5000,-13000,8000]);
+      console.log('new unrelated form defaults to 博, discard prompts',discarded,'not 晨, $130 owed if unchanged');
+    }else if(['correct','during','after','lost','before-send'].includes(mode)){
+      await click(a,'[data-settle]');await a.fill('#transfer-amount','800');await confirm(a);
+      await a.waitForSelector('#record-whole');await a.fill('#transfer-amount','80');
+      assert(!(await a.isVisible('#record-whole')));await confirm(a);
+      await a.waitForSelector('#record-whole');
+      if(mode==='during'||mode==='after'){
+        if(mode==='after')await carry();
+        await verify(c,[],[-3000,-5000,8000]);await payment(c);
+        await enter(c,'50');await modalClosed(c);
+        if(mode==='during')await click(a,'#record-whole');else await confirm(a);
+        await a.waitForSelector('#form-error.visible');assert.equal(leader,0);
+        if(mode==='during')assert(!(await a.isVisible('#paid-by')));
+        else assert.equal(await a.inputValue('#paid-to'),ids[2]);
+        await verify(c,[3000,5000],covered);console.log('PASS',mode,'other end recorded two prior payments, no accepted third');
+      }else{
+        await carry();
+        if(mode==='correct'){
+          await a.fill('#transfer-amount','70');await confirm(a);await modalClosed(a);
+          const actual=await verify(c,[7000],[4000,-5000,1000]);assert.equal(actual[0].to,ids[2]);
+          console.log('PASS typo corrected before confirmation');
+        }else{
+          const attempts=[];
+          await a.route('**/api/books/*',async r=>{
+            if(r.request().method()!=='PUT')return r.fallback();
+            const submitted=r.request().postDataJSON();attempts.push([submitted.writeId,submitted.trip.transfers.at(-1)]);
+            if(attempts.length===1){
+              if(mode==='lost')assert((await r.fetch()).ok());
+              return r.abort();
+            }
+            return r.fallback();
+          });
+          await confirm(a);await a.waitForSelector('#form-error.visible');assert.equal(leader,1);
+          assert.equal(await a.locator('#record-whole').count(),0);
+          await confirm(a);await modalClosed(a);
+          const actual=await verify(c,[8000],covered);assert.equal(actual[0].to,ids[2]);
+          assert.equal(leader,mode==='lost'?1:2);assert.equal(attempts.length,leader);
+          assert.deepEqual(attempts.at(-1),attempts[0]);assert.deepEqual(attempts[0][1],actual[0]);
+          console.log('PASS',mode,'one ID, accepted once, attempts',leader);
+        }
+      }
+    }else if(mode==='pending'){
       await a.route('**/api/books/*',async r=>{
         if(r.request().method()!=='PUT')return r.fallback();
         const response=await r.fetch();assert(response.ok());await r.abort();
@@ -45,6 +102,7 @@ await run(async()=>{
       assert.equal(leader,1);
       await a.fill('#transfer-amount','80');await confirm(a);
       const warning=await a.innerText('#form-error');
+      assert(!(await a.isVisible('#record-whole')));
       assert(warning.includes('恢复原金额'));assert(!warning.includes('「补记转账」'));
       await a.fill('#transfer-amount','30');await confirm(a);await modalClosed(a);
       await verify(c,[3000],half);assert.equal(leader,1);
@@ -68,8 +126,9 @@ await run(async()=>{
       }else{
         assert(!/超额|补记/.test(zero));assert(!/超额部分/.test(message));
         for(const term of ['补记转账','$30.00','$80.00','一整笔'])assert(message.includes(term));
-        a.once('dialog',dialog=>dialog.accept());await close(a);await modalClosed(a);
-        await enter(a,'80');await modalClosed(a);assert.equal(leader,1);
+        let discarded=0;a.on('dialog',async dialog=>{discarded++;await dialog.accept();});
+        await carry();await shot(a,'prefilled-payment');
+        assert.equal(discarded,0);await confirm(a);await modalClosed(a);assert.equal(leader,1);
         const actual=await verify(c,[8000],covered);assert.equal(actual[0].from,ids[0]);assert.equal(actual[0].to,ids[2]);
         await enter(c,'80');await c.waitForSelector('#compare-existing');assert.equal(received,0);
         await shot(c,'check-receipt');await click(c,'#compare-existing');await modalClosed(c);assert.equal(received,0);
