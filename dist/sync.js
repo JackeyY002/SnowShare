@@ -110,6 +110,16 @@ export function verifySuggestion(trip,suggestion) {
   }
 }
 
+// A credit imported from an older journey may have no source ID. Treat an
+// exact overlap as a question, never as authority to attach or rewrite it.
+function matchingCredits(t,credit) {
+  const ids=Object.keys(credit.shares);
+  return t.expenses.filter(e=>e.id!==credit.id && e.kind==='refund' &&
+    (!e.refundOf || e.refundOf===credit.refundOf) &&
+    e.payer===credit.payer && e.amount===credit.amount &&
+    Object.keys(e.shares).length===ids.length && ids.every(id=>e.shares[id]===credit.shares[id]));
+}
+
 function verifyEditContext(base,local,remote) {
   const linked=new Set();
   for (const t of [base,local,remote]) {
@@ -129,7 +139,9 @@ function verifyEditContext(base,local,remote) {
         // A cash refund uses the original roster and the amount still due.
         // Do not auto-merge a stale split after a second refund or a deletion.
         const family=t=>t.expenses.filter(e=>e.id===source || e.refundOf===source);
-        if (!same(family(base),family(remote))) {
+        const adding=!old.has(id) && next.get(id)?.refundOf;
+        if (!same(family(base),family(remote)) || (adding &&
+            !same(matchingCredits(base,next.get(id)),matchingCredits(remote,next.get(id))))) {
           throw new Error('原支出或退款记录有变化。请关闭后核对最新金额，本次未修改。');
         }
       }
@@ -147,12 +159,15 @@ function verifyEditContext(base,local,remote) {
 // A comparison can stay open while someone edits, cancels or replaces a row.
 // Check the same cloud ID and contents before discarding a user's input or
 // rebasing the choice to keep two. Never identify a receipt by amount alone.
-function checkCompared(base,remote,{field,row,input}) {
+function checkCompared(base,remote,{field,row,input,priorCount}) {
   if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
   verifyEditContext(base,input,remote);
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
     throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
   }
+  // An earlier refund is already in base. Its family, matching legacy
+  // refunds and selected ID have been checked above, not by a three-way merge.
+  if (priorCount) return;
   const matches=mergeTrip(sharedData(base),input,sharedData(remote));
   if (matches.ambiguous || matches.counterpart?.id!==row.id) {
     throw new Error('核对期间又有相似记录。未另记一笔，请关闭后重新核对。');
@@ -167,7 +182,7 @@ async function reviewExisting(base,intent) {
     checkCompared(base,fresh,comparison);
   } catch (err) {
     // An interrupted comparison is not permission to discard the input.
-    if (comparison.next) delete comparison.keep;
+    if (comparison.next || comparison.priorCount) delete comparison.keep;
     throw err;
   }
   if (comparison.keep===undefined) throw Object.assign(new Error('请重新核对这笔账'),{comparison});
@@ -202,6 +217,17 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     if (!same(input,intent.comparison.input)) intent.comparison=null;
     else if (!intent.comparison.keep) return reviewExisting(original,intent);
     else if (intent.comparison.next) ({base,data}=intent.comparison.next);
+  }
+  if (showComparison && !intent.pending && !intent.comparison &&
+      input.expenses.length===original.expenses.length+1) {
+    const local=input.expenses.at(-1);
+    if (local.refundOf && !original.expenses.some(e=>e.id===local.id)) {
+      const matches=matchingCredits(original,local);
+      if (matches.length && same({...input,expenses:input.expenses.slice(0,-1)},sharedData(original))) {
+        intent.comparison={field:'expenses',row:matches.at(-1),local,input,priorCount:matches.length};
+        throw Object.assign(new Error('请核对已记退款。'),{comparison:intent.comparison});
+      }
+    }
   }
   for (let tries=0; tries<4; tries++) {
     intent.pending={base,data,input};
