@@ -60,8 +60,8 @@ async function createGroup(url, pages) {
   await click(host, '[data-action="close-modal"]');
   await Promise.all(guests.map(async (page, index) => {
     await page.goto(link);
-    await page.selectOption('#join-member', { label: names[identities[index + 1]] });
-    await click(page, '#join-confirm');
+    const name = names[identities[index + 1]];
+    await page.locator('#join-people').getByRole('button', { name, exact: true }).click();
     await page.locator('#expenses-region').waitFor();
   }));
   return members.map(m => m.id);
@@ -106,6 +106,89 @@ async function verify(pages, members, expected) {
       assert.deepEqual({ id, title, amount, payer, shares }, row);
       assert.equal(Object.values(shares).reduce((a, b) => a + b, 0), amount);
     }
+  }));
+}
+
+// Derive balances only from the entries we meant to submit. This scenario has no transfers.
+function expectedBalances(members, expected) {
+  const accounts = new Map(members.map(id => [id, { paid: 0, owed: 0 }]));
+  for (const { payer, amount, shares } of expected) {
+    accounts.get(payer).paid += amount;
+    for (const [id, share] of Object.entries(shares)) accounts.get(id).owed += share;
+  }
+  let netTotal = 0;
+  for (const account of accounts.values()) {
+    account.net = account.paid - account.owed;
+    netTotal += account.net;
+  }
+  assert.equal(netTotal, 0);
+  return accounts;
+}
+
+// Read displayed USD amounts as integer cents, including values above $1,000.
+function amounts(text) {
+  return [...text.matchAll(/\$([\d,]+)\.(\d{2})(?!\d)/g)].map(([, dollars, cents]) =>
+    Number(dollars.replaceAll(',', '')) * 100 + Number(cents));
+}
+
+function checkNet(text, net) {
+  assert.ok(text.trim());
+  assert.equal(text.includes('收'), net > 0);
+  assert.equal(text.includes('付'), net < 0);
+  assert.deepEqual(amounts(text), net ? [Math.abs(net)] : []);
+}
+
+async function verifyBalances(pages, members, expected, index) {
+  const accounts = expectedBalances(members, expected);
+  await Promise.all(pages.map(async (page, device) => {
+    await click(page, '#main [data-page="settlements"]');
+    const rows = await page.locator('#main [data-bill]').filter({ visible: true }).evaluateAll(buttons =>
+      buttons.map(button => {
+        const value = button.querySelector('.value');
+        return {
+          id: button.dataset.bill,
+          name: button.querySelector('.person-name').innerText,
+          text: value.innerText,
+          positive: value.classList.contains('positive'),
+          negative: value.classList.contains('negative'),
+        };
+      }));
+    assert.equal(rows.length, names.length);
+    assert.deepEqual(new Set(rows.map(r => r.id)), new Set(members));
+    for (const row of rows) {
+      const { net } = accounts.get(row.id);
+      assert.ok(row.name.includes(names[members.indexOf(row.id)]));
+      assert.equal(row.positive, net > 0);
+      assert.equal(row.negative, net < 0);
+      checkNet(row.text, net);
+    }
+
+    // Rotate through all eleven other members on each device, including non-payers.
+    const other = (identities[device] + 1 + index % (members.length - 1)) % members.length;
+    const id = members[other];
+    const { paid, owed, net } = accounts.get(id);
+    await click(page, '#main [data-bill="' + id + '"]');
+    const modal = page.locator('#modal[open]');
+    const summary = modal.locator('.personal-summary');
+    await summary.waitFor();
+    assert.ok((await modal.locator('#modal-title').innerText()).includes(names[other]));
+    checkNet(await summary.locator('strong').innerText(), net);
+    const totals = await summary.locator('.bill-totals').allInnerTexts();
+    assert.deepEqual(amounts(totals.join(' ')), [paid, owed].filter(n => n !== 0));
+
+    const details = await modal.locator('.bill-row').evaluateAll(items => items.map(item => {
+      const [title, share] = item.querySelectorAll('strong');
+      return [title.innerText, share.innerText];
+    }));
+    const participating = expected.filter(e => e.payer === id || Object.hasOwn(e.shares, id));
+    assert.equal(details.length, participating.length);
+    assert.deepEqual(new Map(details.map(([title, share]) => [title, amounts(share)])),
+      new Map(participating.map(e => [e.title, [e.shares[id] ?? 0]])));
+
+    await click(page, '#modal [data-action="close-modal"]');
+    await modal.waitFor({ state: 'hidden' });
+    await click(page, '#main [data-page="overview"]');
+    await page.locator('#expenses-region').waitFor();
   }));
 }
 
@@ -157,6 +240,8 @@ try {
       await page.locator('#expenses-region').waitFor();
       await verify(pages, members, expected);
     }
+    phase = 'balances and personal bills';
+    await verifyBalances(pages, members, expected, i);
     assert.equal(pageErrors, 0);
     console.log(`PASS round=${round} offline=${offline + 1} records=${expected.length} elapsed=${Math.round(performance.now() - start)}s`);
     if (minutes) await sleep(Math.max(0, Math.min(start + 60_000, end) - performance.now()));

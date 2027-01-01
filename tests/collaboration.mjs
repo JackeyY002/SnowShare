@@ -107,10 +107,10 @@ try {
   assert.ok(link.startsWith(url+'#join='));
   await close(a);
   await b.goto(link);
-  await b.waitForSelector('#join-member');
+  const people=b.locator('#join-people');
+  await people.waitFor();
   assert.equal(b.url(),url);
-  await b.selectOption('#join-member',{label:'博'});
-  await click(b,'#join-confirm');
+  await people.getByRole('button',{name:'博',exact:true}).click();
   await b.waitForSelector('#expenses-region');
   assert.equal((await active(b)).me,bo);
   assert.equal((await active(a)).me,an);

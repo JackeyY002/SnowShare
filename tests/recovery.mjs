@@ -48,8 +48,9 @@ async function synced(p, count, revision, members = 2) {
 async function join(p, link, name) {
   assert.ok(link.startsWith(url + '#join='));
   await p.goto(link);
-  await p.selectOption('#join-member', { label: name });
-  await p.click('#join-confirm');
+  const people = p.locator('#join-people');
+  await people.waitFor();
+  await people.getByRole('button', { name, exact: true }).click();
   await p.locator('#modal').waitFor({ state: 'hidden' });
   const t = await active(p);
   assert.equal(t.members.find(m => m.id === t.me)?.name, name);
@@ -97,8 +98,7 @@ async function lostWrite(host, guest) {
   for (const page of [guest, host]) assert.equal(await page.locator('[data-edit-expense]').count(), 0);
 }
 
-async function rejoin(host, guest, oldLink) {
-  const previous = await active(guest);
+async function rotateAndAddMember(host, oldLink) {
   await action(host, 'share');
   await host.click('#rotate-invite');
   await host.click('#change-share');
@@ -110,7 +110,12 @@ async function rejoin(host, guest, oldLink) {
   await host.click('#add-member-form [type="submit"]');
   await close(host);
   await synced(host, 0, 3, 3);
+  return link;
+}
 
+async function rejoin(host, guest, oldLink) {
+  const previous = await active(guest);
+  const link = await rotateAndAddMember(host, oldLink);
   await rejectedLink(guest, oldLink);
   assert.equal((await active(guest)).members.length, 2);
   await join(guest, link, '晨');
@@ -122,6 +127,40 @@ async function rejoin(host, guest, oldLink) {
   const trip = await active(host);
   assert.equal(trip.expenses[0].payer, trip.members.find(m => m.name === '晨').id);
   assert.equal(trip.expenses[0].shares[trip.me], 400);
+}
+
+async function rejoinWithOfflineExpenses(host, guest, oldLink) {
+  await guest.context().setOffline(true);
+  await guest.waitForFunction(() => !navigator.onLine);
+  await add(guest, '停车', '12.34');
+  await add(guest, '加油', '40.00');
+  const offline = await active(guest);
+  assert.equal(offline.expenses.length, 2);
+  assert.equal(offline.sync.base.expenses.length, 0);
+
+  const link = await rotateAndAddMember(host, oldLink);
+  await add(host, '雪票', '90.00');
+  await synced(host, 1, 4, 3);
+  const remote = await active(host);
+  await guest.context().setOffline(false);
+  await guest.locator('#sync-warning:visible').waitFor();
+  assert.deepEqual((await active(guest)).expenses, offline.expenses);
+
+  await join(guest, link, '晨');
+  await synced(guest, 3, 5, 3);
+  await synced(host, 3, 5, 3);
+  const owner = await active(host);
+  const editor = await active(guest);
+  assert.equal(owner.me, remote.me);
+  assert.equal(editor.id, offline.id);
+  assert.equal(editor.me, remote.members.find(m => m.name === '晨').id);
+  assert.equal(await guest.evaluate(() => JSON.parse(localStorage.getItem('snowshare-ledger-v1')).trips.length), 1);
+  // 重新选择身份不应更改博垫付的两笔费用，也不应把晨算进原来的分摊。
+  for (const trip of [owner, editor]) {
+    for (const entry of [...offline.expenses, ...remote.expenses]) {
+      assert.deepEqual(trip.expenses.find(e => e.id === entry.id), entry);
+    }
+  }
 }
 
 async function lostDisconnect(host, guest, link) {
@@ -189,7 +228,7 @@ try {
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
     args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
-  for (const scenario of [lostWrite, rejoin, lostDisconnect]) await run(scenario);
+  for (const scenario of [lostWrite, rejoin, rejoinWithOfflineExpenses, lostDisconnect]) await run(scenario);
 } finally {
   try { await browser?.close(); } finally {
     const closed = new Promise(resolve => server.close(resolve));

@@ -31,10 +31,24 @@ export function mergeTrip(base, local, remote) {
     }
   }
   // The payer and recipient can independently confirm a single real-world transfer.
-  const known = new Set(base.transfers.map(p=>p.id));
-  const newRemote = remote.transfers.filter(p=>!known.has(p.id));
-  const duplicates = local.transfers.filter(p=>!known.has(p.id) && newRemote.some(r=>
-    r.id!==p.id && r.from===p.from && r.to===p.to && r.date===p.date && r.amount===p.amount));
+  // Items with a common ID are already accounted for, even after a lost response.
+  function separateAdds(key) {
+    const before = new Set(base[key].map(p=>p.id));
+    const mine = new Set(local[key].map(p=>p.id));
+    const theirs = new Set(remote[key].map(p=>p.id));
+    return [local[key].filter(p=>!before.has(p.id) && !theirs.has(p.id)),
+      remote[key].filter(p=>!before.has(p.id) && !mine.has(p.id))];
+  }
+  const [myPayments, otherPayments] = separateAdds('transfers');
+  const paymentKey = p=>JSON.stringify([p.from,p.to,p.date,p.amount]);
+  const paymentKeys = new Set(otherPayments.map(paymentKey));
+  const duplicates = myPayments.filter(p=>paymentKeys.has(paymentKey(p)));
   if(duplicates.length) conflicts.push('疑似重复转账');
-  return { merged, conflicts: [...new Set(conflicts)], duplicates };
+  const [myExpenses, otherExpenses] = separateAdds('expenses');
+  const expenseKey = e=>JSON.stringify([e.title.trim(),e.kind || 'expense',e.payer,e.date,e.amount,
+    Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
+  const expenseKeys = new Set(otherExpenses.map(expenseKey));
+  const repeatedExpenses = myExpenses.filter(e=>expenseKeys.has(expenseKey(e)));
+  if(repeatedExpenses.length) conflicts.push('疑似重复支出');
+  return { merged, conflicts: [...new Set(conflicts)], duplicates, repeatedExpenses };
 }

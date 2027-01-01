@@ -7,7 +7,7 @@ const invitation = /^#join=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([0-9a
 const saveKeys = (room, keys) => localStorage.setItem(keyFor(room), JSON.stringify(keys));
 const keysFor = room => JSON.parse(localStorage.getItem(keyFor(room)) || '{}');
 
-async function call(room, keys, method='GET', input, since=0) {
+async function call(room, keys, method='GET', input, since=0, writeId) {
   if (!keys.owner && !keys.invite) throw new Error('本机没有访问凭证，请重新打开邀请链接。');
   const url = '/api/trips/' + room + (since ? '?since=' + since : '');
   const options = {
@@ -15,6 +15,7 @@ async function call(room, keys, method='GET', input, since=0) {
     headers:{ 'X-Snowshare-Key': keys.owner || keys.invite, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(12000),
   };
+  if (writeId) options.headers['X-Snowshare-Write']=writeId;
   if(input) {
     options.body=JSON.stringify(input);
     if (new Blob([options.body]).size > 524288) throw new Error('这个账本超过 512 KB，同步前请精简备注或拆分账本。');
@@ -32,11 +33,14 @@ async function call(room, keys, method='GET', input, since=0) {
 
 function linked(t, room, remote) {
   const data=sharedData(remote.trip);
-  const me=data.members.some(m=>m.id===t.me) ? t.me : data.members[0].id;
+  const selected=t.sync?.chosen || t.me;
+  const present=data.members.some(m=>m.id===selected);
+  const me=present ? selected : data.members[0].id;
+  const identity=!present || t.sync?.needsIdentity ? {needsIdentity:true} : {};
   // Edits may mutate arrays in place. A snapshot must never alias the live trip.
-  return { ...t, ...data, me, demo:false, sync:{room, base:structuredClone(data), revision:remote.revision, modified:remote.modified} };
+  return { ...t, ...data, me, demo:false, sync:{room, ...identity, base:structuredClone(data), revision:remote.revision, modified:remote.modified} };
 }
-const pending = t => t.sync && !same(sharedData(t), t.sync.base);
+const pending = t => t.sync && (t.sync.sending || !same(sharedData(t), t.sync.base));
 
 export function setupSharing({ current, all, commit, openModal, closeModal, esc, notify, formError, refresh, newTrip }) {
   const dialog=document.querySelector('#modal');
@@ -59,7 +63,8 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     if (!t.sync) return '仅存本机';
     if (!navigator.onLine) return pending(t)?'离线 · 待同步':'离线 · 已存本机';
     if (issueFor(t)) return '同步需处理';
-    return pending(t) ? '已存本机 · 待同步':'共享中 · 已同步';
+    if (pending(t)) return '待同步';
+    return checked.has(t.sync.room)?'已同步':'等待更新';
   }
   function paintStatus() {
     if (!current()) return;
@@ -75,48 +80,84 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     clearTimeout(timer);
     timer = setTimeout(tick,250);
   }
-  function replace(t, next) {
-    problems.delete(t.id);
-    commit(s=>{s.trips[s.trips.findIndex(x=>x.id===t.id)]=next;},{fromSync:true});
+  const checked = new Set();
+  function markFresh(room) {
+    if (navigator.onLine && !document.hidden) checked.add(room);
   }
+  function replace(t, next, silent=false) {
+    problems.delete(t.id);
+    commit(s=>{
+      const index=s.trips.findIndex(x=>x.id===t.id);
+      if(index===-1) throw new Error('该账本已经移除。');
+      s.trips[index]=next;
+    },{fromSync:true,silent});
+    return byId(t.id);
+  }
+
+  function combine(t, remote) {
+    const {room,base,sending}=t.sync;
+    const next=linked(t,room,remote);
+    if (!pending(t)) return {next};
+    // The phone may have kept editing after a previous write reached the server.
+    // Only treat that snapshot as the common base if the corresponding receipt exists.
+    const local = sharedData(t);
+    const common = sending && remote.applied===true ? sending.data : base;
+    const {merged,conflicts,duplicates,repeatedExpenses} = mergeTrip(common,local,remote.trip);
+    if (sending && remote.applied==null && remote.revision>t.sync.revision && (!same(local,sending.data) || !same(merged,remote.trip))) {
+      conflicts.push('之前的保存状态');
+    }
+    const mergedTrip={...next,...merged};
+    if (merged.members.some(m=>m.id===t.me)) {
+      mergedTrip.me=t.me;
+      if (!t.sync.needsIdentity) delete mergedTrip.sync.needsIdentity;
+    }
+    try {validateState({version:1,active:t.id,trips:[mergedTrip]});}
+    catch {conflicts.push('名单或分摊');}
+    if (!conflicts.length) return {next:mergedTrip};
+    const repeat = conflicts.length===1 && duplicates.length+repeatedExpenses.length===1
+      ? {entry:duplicates[0] || repeatedExpenses[0], key:duplicates.length?'transfers':'expenses', mergedTrip}
+      : null;
+    return {issue:{message:conflicts.join('、')+'有不同修改，请核对。',conflict:remote,repeat,snapshot:t}};
+  }
+
   async function sync(t) {
     if (!t?.sync || !navigator.onLine || busy.has(t.id) || dialog.open || issueFor(t)?.conflict) return;
     busy.add(t.id);
-    const {room,revision,base}=t.sync;
+    const {room,revision}=t.sync;
     try {
       const keys=keysFor(room);
-      if (pending(t)) {
+      if (pending(t) && !t.sync.sending) {
         const data=sharedData(t);
+        const sending={id:uid(),data:structuredClone(data)};
+        // Save before the request. A crash or offline reload must not forget a possible write.
+        t=replace(t,{...t,sync:{...t.sync,sending}},true);
         try {
-          const saved=await call(room,keys,'PUT',{revision,trip:data});
+          const saved = await call(room,keys,'PUT',{revision,trip:data,writeId:sending.id});
           const latest=byId(t.id);
-          if(latest?.sync?.room===room && latest.sync.revision===revision) {
-            const acknowledged={ ...latest, sync:{ room, ...saved, base:structuredClone(data) } };
-            replace(latest, acknowledged);
-            if(pending(acknowledged)) queue();
+          if(latest?.sync?.room===room && latest.sync.sending?.id===sending.id) {
+            const {sending:ignored,...sync}=latest.sync;
+            const next={...latest,sync:{...sync,...saved,base:structuredClone(data)}};
+            markFresh(room);
+            replace(latest,next,true);
+            if(pending(next)) queue();
           }
           return;
         } catch(error) {
           if(error.status!==409) throw error;
         }
       }
-      const remote=await call(room,keys,'GET',null,revision);
+      const remote=await call(room,keys,'GET',null,revision,t.sync.sending?.id);
       if (!active(t)) return;
+      markFresh(room);
       if(remote.trip) {
-        let next=linked(t,room,remote);
-        if (pending(t)) {
-          const {merged,conflicts,duplicates}=mergeTrip(base,sharedData(t),remote.trip);
-          const mergedTrip={...next,...merged};
-          try {validateState({version:1,active:t.id,trips:[mergedTrip]});}
-          catch {conflicts.push('名单或分摊');}
-          if (conflicts.length) {
-            const repeat=duplicates.length===1 && conflicts.length===1 ? {entry:duplicates[0], mergedTrip} : null;
-            problems.set(t.id,{message:conflicts.join('、')+'有不同修改。两份都已保留，请核对。',conflict:remote,repeat,snapshot:t});
-            return;
-          }
-          next=mergedTrip;
-        }
+        const {next,issue}=combine(t,remote);
+        if(issue) {problems.set(t.id,issue);return;}
         replace(t,next);
+        if(pending(next)) queue();
+      } else if (t.sync.sending) {
+        // The version did not advance. Retry only the latest local intent.
+        const {sending:ignored,...sync}=t.sync;
+        const next=replace(t,{...t,sync},true);
         if(pending(next)) queue();
       }
       problems.delete(t.id);
@@ -145,15 +186,16 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
   }
   function showIssue(t,err) {
     if (err.repeat) {
-      const {entry,mergedTrip}=err.repeat;
+      const {entry,mergedTrip,key}=err.repeat;
+      const transfer=key==='transfers';
       const name=id=>esc(t.members.find(m=>m.id===id)?.name);
-      openModal('是否重复记了转账？','',
-        `<p>另一位朋友也登记了 ${entry.date} 的同额转账。</p><p>${name(entry.from)} 支付给 ${name(entry.to)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
+      openModal(transfer?'是否重复记了转账？':'是否重复记了支出？','',
+        `<p>另一位朋友也登记了 ${entry.date} 的同额${transfer?'转账':'支出'}。</p><p>${transfer?name(entry.from)+' 支付给 '+name(entry.to):esc(entry.title)+' · '+name(entry.payer)} · ${t.currency} ${(entry.amount/100).toFixed(2)}</p>`,
         '<button class="button" id="both">确有两笔</button><button class="button primary" id="one">同一笔，只算一次</button>');
       for(const id of ['one','both']) act('#'+id,()=>{
         if (byId(t.id)!==t) throw new Error('账本已变化，请关闭后重试。');
         const next = id==='one'
-          ? {...mergedTrip, transfers:mergedTrip.transfers.filter(p=>p.id!==entry.id)}
+          ? {...mergedTrip, [key]:mergedTrip[key].filter(p=>p.id!==entry.id)}
           : mergedTrip;
         replace(t,next);closeModal();queue();
       });
@@ -196,6 +238,7 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         const trigger=dialog.querySelector('#start-share');
         const saved=await call(room,keys,'POST',{trip:data,invite:keys.invite});
         const remote=saved.retry?await call(room,keys):{...saved,trip:data};
+        markFresh(room);
         const latest=byId(t.id);
         if(!latest || latest.sync) throw new Error('账本发生变化，请重新核对。');
         replace(latest,{...latest,sync:linked(t,room,remote).sync});
@@ -204,13 +247,13 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
       });
       return;
     }
-    const { room,revision,modified }=t.sync;
+    const { room,revision }=t.sync;
     const keys=keysFor(room);
     const link=location.origin+location.pathname+'#join='+room+'.'+keys.invite;
     const owner=!!keys.owner;
     const existing=!!keys.invite && !err;
     openModal('共享账本',esc(t.name),`<div class="share-body">
-      <p>${esc(status(t))} · 版本 ${revision} · ${esc(new Date(modified).toLocaleString('zh-CN'))}</p>
+      <p>${esc(status(t))}</p>
       ${err?`<p class="warning">${esc(err.message)}</p>`:''}
       ${existing?`<div class="field"><label for="invite-link">邀请链接</label><input id="invite-link" readonly value="${esc(link)}">
        <small>持链接者可查看和编辑本账本。仅发给同行朋友。</small></div>
@@ -242,7 +285,13 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
             replace(latest,{...latest,sync:{...latest.sync,...updated}});
             if(dialog.open && trigger.isConnected) manage();
           } else {
-            if(owner) await call(room,keys,'DELETE',{revision});
+            if(owner) {
+              try { await call(room,keys,'DELETE',{revision}); }
+              catch (error) {
+                // A prior attempt may already have deleted this room.
+                if (error.status!==404) throw error;
+              }
+            }
             const latest=byId(t.id);
             if(latest?.sync?.room!==room) return;
             const {sync:ignored,...local}=latest;
@@ -255,37 +304,55 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
     }
   }
 
+  let joining = 0;
   async function join() {
     if (!location.hash.startsWith('#join=')) return;
+    const token = ++joining;
     const match=location.hash.match(invitation);
     history.replaceState(null,'',location.pathname + location.search);
-    if(!match) { notify('邀请链接不完整，请检查后重试。'); return; }
+    if(!match) {notify('邀请链接不完整，请检查后重试。');return;}
     const [,room,invite]=match;
-    const keys={invite};
+    const prior=all().find(t=>t.sync?.room===room);
+    openModal('正在打开邀请…','','<p class="hint">正在核对账本。</p>');
+    const heading=dialog.querySelector('#modal-title');
     try {
-      const remote=await call(room,keys);
-      const existing=all().find(t=>t.sync?.room===room);
-      const data=remote.trip;
-      openModal('加入共享账本',esc(data.name),
-        `<p>${data.members.length} 人 · ${esc(data.currency)}</p>
-         <div class="field"><label for="join-member">你是哪一位？</label>
-           <select id="join-member"><option value="">选择自己的昵称</option>${data.members.map(m=>`<option value="${m.id}" ${existing?.me===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>
-           <small>身份只影响本机的个人账单。持链接者均可查看和编辑。若没有你的名字，请让朋友先添加。</small></div>`,
-        '<button class="button" data-action="close-modal">取消</button><button id="join-confirm" class="button primary">加入账本</button>');
-      act('#join-confirm',()=>{
-        const me=dialog.querySelector('#join-member').value;
-        if(!me) throw new Error('先选择你的昵称。');
+      const remote=await call(room,{invite},'GET',null,prior?.sync?.sending?prior.sync.revision:0,prior?.sync?.sending?.id);
+      if (token!==joining || !dialog.open || !heading.isConnected) return;
+      const data=remote.trip || prior?.sync.base;
+      const options=data.members.map(m=>`<button type="button" aria-label="${esc(m.name)}" data-join="${m.id}">${esc(m.name)}</button>`).join('');
+      openModal('你是哪一位？',esc(data.name),
+        `<div id="join-people" class="pick-people">${options}</div>
+         <small>点自己的名字加入。持邀请链接的朋友都能查看和修改这本账。</small>`);
+      for (const m of data.members) act(`[data-join="${m.id}"]`,()=>{
+        const existing=all().find(t=>t.sync?.room===room);
         const id=existing?.id || uid();
+        const me=m.id;
+        let next, issue;
+        if (!existing) {
+          next=linked({id,me},room,remote);
+        } else if (!remote.trip || existing.sync.revision>=remote.revision) {
+          next={...existing,me,sync:{...existing.sync}};
+        } else {
+          ({next,issue}=combine({...existing,me},remote));
+        }
         saveKeys(room,{...keysFor(room),invite});
+        markFresh(room);
+        if(issue) {
+          // Keep the old device's unsent work intact until the member resolves the conflict.
+          const original={...existing,sync:{...existing.sync,chosen:me}};
+          issue.snapshot=original;
+          next=original;
+        } else delete next.sync.needsIdentity;
         commit(s=>{
-          if(existing) s.trips.find(t=>t.id===id).me=me;
-          else s.trips.push(linked({id,me},room,remote));
+          if(existing) s.trips[s.trips.findIndex(t=>t.id===id)]=next;
+          else s.trips.push(next);
           s.active=id;
         });
-        problems.delete(id);
+        if (issue) problems.set(id,issue); else problems.delete(id);
         closeModal();refresh();queue();
       });
     } catch(error) {
+      if(token!==joining || !dialog.open || !heading.isConnected) return;
       openModal('暂时无法加入','',`<p>${esc(error.message)}</p>`,
         '<button class="button" data-action="close-modal">关闭</button><button class="button primary" id="join-retry">重试</button>');
       act('#join-retry',()=>{location.hash=match[0];});
@@ -293,9 +360,9 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
   }
   function start() {
     window.addEventListener('hashchange',join);
-    window.addEventListener('online',queue);
-    window.addEventListener('offline',paintStatus);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)queue();});
+    window.addEventListener('online',()=>{checked.clear();paintStatus();queue();});
+    window.addEventListener('offline',()=>{checked.clear();paintStatus();});
+    document.addEventListener('visibilitychange',()=>{checked.clear();paintStatus();if(!document.hidden)queue();});
     dialog.addEventListener('close',queue);
     setInterval(()=>{if(!document.hidden) tick();},7000);
     join();queue();

@@ -62,7 +62,7 @@ function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
-function commit(mutator, { recovery = false, fromSync = false } = {}) {
+function commit(mutator, { recovery = false, fromSync = false, silent = false } = {}) {
   if (corruptRaw !== null && !recovery) throw new Error('请先下载原始备份，并导入有效账本，以免覆盖原有数据。');
   const next = structuredClone(state);
   mutator(next);
@@ -70,7 +70,7 @@ function commit(mutator, { recovery = false, fromSync = false } = {}) {
   storageWarning = '';
   corruptRaw = null;
   state = next;
-  render();
+  if (!silent) render();
   if(!fromSync) sharing.queue();
 }
 const updateTrip = mutator => commit(s => mutator(s.trips.find(t => t.id === trip().id)));
@@ -166,12 +166,14 @@ function expenses(t) {
     const people = e.mode==='equal' ? `${n} 人平分` : `${n} 人分摊`;
     const named = e.title!=='支出';
     const summary = `${who}${verb}`;
+    const personal = Object.hasOwn(e.shares,t.me) ? `我摊 ${money(signed(e,e.shares[t.me]))}` : '我未参与';
+    const split = n<t.members.length || e.mode!=='equal' ? `${n} 人 · ${personal}` : people;
     const date = last===e.date ? '' : `<h3 class="day">${e.date===dateToday?'今天':(e.date.slice(0,4)===dateToday.slice(0,4)?shortDate(e.date):e.date.replaceAll('-','.'))}</h3>`;
     last=e.date;
     return `${date}<button class="expense-row" data-edit-expense="${e.id}">
       ${avatar(payer.id)}
       <span class="txn-title"><strong>${named?esc(e.title):summary}</strong>
-        <small>${named?summary+' · ':''}${people}</small></span>
+        <small>${named?summary+' · ':''}${split}</small></span>
       <strong class="value">${money(signed(e))}</strong>${icon('chevron')}
     </button>`;
   }).join('');
@@ -189,9 +191,9 @@ function settlements(t) {
   plan.sort((a,b)=>Number(involvesMe(b))-Number(involvesMe(a)));
   const name = id=>id===t.me?'我':esc(person(id).name);
   const payments = plan.map(p=>`<div class="payment">
-    <span class="parties"><b>${name(p.from)}</b>${icon('arrow')}<b>${name(p.to)}</b></span>
+    <span class="parties"><b>${name(p.from)}</b><span class="sr-only">支付给</span>${icon('arrow')}<b>${name(p.to)}</b></span>
     <span class="value">${money(p.amount)}</span>
-    <button class="pill" data-settle="${p.index}">记转账</button>
+    <button class="pill" aria-label="记录 ${name(p.from)} 支付给 ${name(p.to)} ${money(p.amount)}" data-settle="${p.index}">记转账</button>
   </div>`).join('');
   const members = t.members.map(m=>{
     const b = net[m.id].net;
@@ -201,7 +203,7 @@ function settlements(t) {
   }).join('');
   const records = [...t.transfers].reverse().map(p=>`<div class="payment history">
     <div class="txn-title"><strong>${name(p.from)} → ${name(p.to)}</strong><small>${shortDate(p.date)}</small></div>
-    <span class="value">${money(p.amount)}</span><button class="text-button" data-undo-transfer="${p.id}">撤销</button></div>`).join('');
+    <span class="value">${money(p.amount)}</span><button class="text-button" aria-label="撤销 ${p.date} ${name(p.from)} 支付给 ${name(p.to)} ${money(p.amount)} 的记录" data-undo-transfer="${p.id}">撤销</button></div>`).join('');
   return `<section class="balances" aria-label="余额">
     <div class="section-header"><h2>谁转给谁</h2>${plan.length?'<button class="text-button" data-action="copy-settlement">复制清单</button>':''}</div>
     ${payments || `<div class="settled">${icon('check')} 已结清</div>`}
@@ -217,6 +219,16 @@ function render() {
     setupNames();
     return;
   }
+  if (t.sync?.needsIdentity) {
+    $('#app').innerHTML=`<main id="main" class="welcome">${brand()}${notices()}
+      <section class="sheet pick-again"><h1>你是哪一位？</h1>
+      <p class="hint">成员名单有变化，重新选一下自己的名字。</p>
+      <div class="pick-people">${t.members.map(m=>`<button data-identity="${m.id}">${esc(m.name)}</button>`).join('')}</div>
+      <button class="text-button" data-action="books">我的账本</button>
+      </section>${footer()}</main>`;
+    sharing.paintStatus();
+    return;
+  }
   const costs = page==='overview';
   $('#app').innerHTML=`<main id="main" class="ledger">
     ${ledgerHeader(t)}
@@ -224,7 +236,7 @@ function render() {
       <nav class="tabs" aria-label="账本">
         <button aria-pressed="${costs}" data-page="overview">支出</button>
         <button aria-pressed="${!costs}" data-page="settlements">余额</button>
-        <button class="button primary add" data-action="add-expense">${icon('plus')}记一笔</button>
+        <div class="add-zone"><button class="button primary add" data-action="add-expense">${icon('plus')}记一笔</button></div>
       </nav>
       ${costs ? expenses(t) : settlements(t)}
     </div>
@@ -258,7 +270,7 @@ function expenseModal(id) {
         else current.expenses[index]=expense;
       });
       closeModal();
-      notify(expense.kind==='refund'?'退款已记入账本':'费用已保存');
+      if (!existing) setPage('overview');
     },
   });
 }
@@ -470,8 +482,9 @@ function personalBill(id) {
   const activity=t.expenses.filter(e=>e.payer===id || Object.hasOwn(e.shares,id));
   const transfers=t.transfers.filter(p=>p.from===id || p.to===id);
   const result=info.net===0?'已结清':(info.net>0?'待收 ':'待付 ')+money(Math.abs(info.net));
-  const statement=[t.name+' · '+m.name+'的账单 · '+t.currency, '净垫付 '+money(info.paid)+' · 应摊 '+money(info.owed),
-    '已转出 '+money(info.sent)+' · 已收到 '+money(info.received),result,''];
+  const figures=[['净垫付',info.paid],['应摊',info.owed],['已转出',info.sent],['已收到',info.received]]
+    .filter(([,n])=>n!==0).map(([text,n])=>text+' '+money(n)).join(' · ');
+  const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result,figures,''];
   const detail=activity.map(e=>{
     const share=signed(e,e.shares[id] || 0), paid=e.payer===id?signed(e):0;
     const parts=(e.mode==='items'?e.items:[]).filter(line=>line.people.includes(id)).map(line=>{
@@ -485,7 +498,7 @@ function personalBill(id) {
     const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
     statement.push(desc+' · 应摊 '+money(share)+payer+extra, ...parts.map(part=>'  '+part.label));
     return `<div class="bill-row"><div><strong>${esc(e.title)}</strong><small>${shortDate(e.date)} · ${esc(person(e.payer).name)}${e.kind==='refund'?'收退款':'垫付'} ${money(e.amount)}${esc(extra)}</small>
-      ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</div><div><strong>${money(share)}</strong><small>${paid?'本人经手':'应摊'}</small></div></div>`;
+      ${parts.map(part=>`<small>${esc(part.label)}</small>`).join('')}</div><div><strong>${money(share)}</strong><small>${Object.hasOwn(e.shares,id)?'应摊':'仅垫付'}</small></div></div>`;
   }).join('');
   const payment=p=>person(p.from).name+' 支付给 '+person(p.to).name+' '+money(p.amount);
   const records=transfers.map(p=>p.date+' '+payment(p));
@@ -493,8 +506,10 @@ function personalBill(id) {
   if(pay.length) statement.push('','待结算',...pay.map(payment));
   statement.push('','截至 '+new Date().toLocaleString('zh-CN'));
   openModal(esc(m.name)+'的账单',esc(t.name)+' · '+esc(t.currency),
-    `<div class="personal-summary"><strong>${result}</strong><p>净垫付 ${money(info.paid)} − 应摊 ${money(info.owed)}</p><p>＋ 已转出 ${money(info.sent)} − 已收到 ${money(info.received)}</p>${pay.map(p=>`<p>${esc(payment(p))}</p>`).join('')}</div>
-    <h3 class="bill-title">我的分摊 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
+    `<div class="personal-summary"><strong>${result}</strong>${pay.map(p=>`<p>${esc(payment(p))}</p>`).join('')}
+      ${figures?`<p class="bill-totals">${esc(figures)}</p>`:''}
+      ${t.sync?`<small data-sync-state>${esc(sharing.status(t))}</small>`:''}</div>
+    <h3 class="bill-title">费用明细 · ${activity.length} 笔</h3>${detail || '<p>尚未参与费用。</p>'}
     ${records.length?`<h3 class="bill-title">转账记录</h3>${records.map(line=>`<p>${esc(line)}</p>`).join('')}`:''}`,
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
   $('#copy-bill').onclick=async()=>{
@@ -539,11 +554,12 @@ const actions={
 };
 
 document.addEventListener('click',event=>{
-  const el=event.target.closest('[data-action],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
+  const el=event.target.closest('[data-action],[data-identity],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-rename-member]');
   if(!el || el.disabled) return;
   event.preventDefault();
   try {
     if(el.dataset.action) actions[el.dataset.action]?.();
+    else if(el.dataset.identity) updateTrip(t=>{t.me=el.dataset.identity;delete t.sync.needsIdentity;});
     else if(el.dataset.bill) personalBill(el.dataset.bill);
     else if(el.dataset.page) setPage(el.dataset.page);
     else if(el.dataset.trip){const id=el.dataset.trip;commit(s=>s.active=id);closeModal();setPage('overview');}
@@ -559,7 +575,7 @@ document.addEventListener('click',event=>{
 
 document.addEventListener('change',event=>{
   const el=event.target;
-  if(el.id==='my-identity'){try{updateTrip(t=>t.me=el.value);manageMembers();notify('我的身份已切换');}catch(error){formError(error);}}
+  if(el.id==='my-identity'){try{updateTrip(t=>t.me=el.value);manageMembers();$('#my-identity').focus();}catch(error){formError(error);}}
 });
 document.addEventListener('submit',event=>{
   event.preventDefault(); const form=event.target;
@@ -576,7 +592,7 @@ document.addEventListener('submit',event=>{
       if(!name)throw new Error('请输入成员名字。');
       if(trip().members.some(m=>m.name===name))throw new Error('这个名字已在账本中，请换一个昵称。');
       if(trip().members.length>=50)throw new Error('一个账本最多添加 50 位成员。');
-      updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();notify('已添加成员');
+      updateTrip(t=>t.members.push({id:uid(),name}));manageMembers();$('#member-name').focus();
     } else if(form.id==='rename-member-form'){
       const name=String(new FormData(form).get('name')).trim(), id=form.dataset.id;
       if(!name)throw new Error('请输入成员名字。');

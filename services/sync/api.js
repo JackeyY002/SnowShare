@@ -71,9 +71,21 @@ export async function handleApi(request, db) {
     'SELECT revision, modified, owner, CASE WHEN revision = ? THEN NULL ELSE body END AS body FROM shared_trips WHERE id=? AND (owner=? OR editor=?)'
   ).bind(method === 'GET' && Number.isSafeInteger(since) ? since : 0, room, token, token).first();
   if (!row || (ownerOnly && row.owner !== token)) return missing();
-  if (method === 'GET') return reply({
-    revision: row.revision, modified: row.modified, ...(row.body ? { trip: JSON.parse(row.body) } : {}),
-  });
+  if (method === 'GET') {
+    const result = {revision:row.revision, modified:row.modified};
+    if (row.body) {
+      const stored = JSON.parse(row.body);
+      result.trip = sharedData(stored);
+      const attempt = request.headers.get('x-snowshare-write');
+      if (attempt) {
+        // A receipt only answers whether this specific request won the revision.
+        // Never return other writers' IDs or treat them as credentials.
+        result.applied = stored.receipts?.[since + 1] === attempt ? true :
+          row.revision - since <= 128 ? false : null;
+      }
+    }
+    return reply(result);
+  }
   if (input.revision !== row.revision) return stale();
   let result;
   if (method === 'DELETE') {
@@ -88,8 +100,15 @@ export async function handleApi(request, db) {
     if (!trip) return error(422, '成员、金额或分摊无效。');
     const prior = JSON.parse(row.body);
     if (trip.currency !== prior.currency) return error(422, '共享行程不能更改币种。');
+    if (input.writeId != null && (typeof input.writeId !== 'string' || !/^[a-f0-9-]{36}$/.test(input.writeId))) {
+      return error(400, '无效的保存请求。');
+    }
+    // Keep a bounded retry window inside the same atomic row as the shared snapshot.
+    const receipts = Object.fromEntries(Object.entries(prior.receipts || {})
+      .filter(([revision])=>Number(revision)>row.revision+1-128));
+    if (input.writeId) receipts[row.revision+1] = input.writeId;
     result = await db.prepare('UPDATE shared_trips SET body=?, revision=revision+1, modified=? WHERE id=? AND revision=? AND (owner=? OR editor=?)')
-      .bind(JSON.stringify(trip), now, room, row.revision, token, token).run();
+      .bind(JSON.stringify({...trip,receipts}), now, room, row.revision, token, token).run();
   } else return error(405, '不支持的操作。');
   return result.meta.changes === 1 ? reply({ revision: row.revision + 1, modified: now }) : stale();
 }
