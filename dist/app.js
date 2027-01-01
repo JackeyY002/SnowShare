@@ -29,7 +29,7 @@ let state=emptyBook(), profile=null, pendingInvite=null;
 const pageSize=8;
 let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, indexReady=false;
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
-let intent={}, edited=false, focusAfterClose, returnToEditor;
+let intent={}, edited=false, focusAfterClose, returnToEditor, modalJourney=null;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
 let refreshQueued=false;
 let hasOld=false, screen='loading', message='';
@@ -94,7 +94,8 @@ async function work(action) {
     document.body.removeAttribute('aria-busy');
     clearTimeout(delay);
     if (progress) progress.hidden=true;
-    if (!openPendingInvite() && !$('#modal').open && screen==='ready' && indexedAt!==epoch) refresh();
+    if (!openPendingInvite() && screen==='ready' &&
+        (refreshQueued || (!$('#modal').open && indexedAt!==epoch))) refresh();
   }
 }
 function applyTrip(t) {
@@ -198,7 +199,7 @@ function journeys() {
   const more=Math.max(0,knownIds.size-visibleCount);
   const list=!indexReady
     ? `<p role="status">${uncertain?'暂时无法读取旅程。':'正在读取旅程…'}</p><button data-action="refresh-books" class="button">重新加载</button>`
-    : knownIds.size ? `<header class="list-head"><h1>我的旅程</h1>${create}</header>
+    : knownIds.size ? `<header class="list-head">${alpineScene()}<h1>我的旅程</h1>${create}</header>
     ${missed.size?`<p class="storage-warning" role="status">${missed.size} 趟旅程暂时无法更新。<button class="text-button" data-action="refresh-books">重试</button></p>`:''}
     <div class="journey-list">${[...state.trips].reverse().map(journeyCard).join('')}
     ${more?'<button class="button" data-action="older-trips">显示更早的旅程（还有 '+more+' 趟）</button>':''}</div>`
@@ -327,7 +328,8 @@ function setPage(next) {
   window.scrollTo({top:0,behavior:'instant'});
 }
 
-function openModal(title, subtitle, body, footer = '') {
+function openModal(title, subtitle, body, footer = '', journey=viewId) {
+  modalJourney=journey;
   intent={};
   edited=false;
   const modal = $('#modal');
@@ -351,7 +353,7 @@ function dismissModal() {
   }
   closeModal();
 }
-function closeModal() { returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
+function closeModal() { modalJourney=null; returnToEditor=null; $('#modal').close(); expenseDraft=null; edited=false; intent={}; }
 function canDiscard() {
   if (saving) return false;
   if (intent.pending) return window.confirm('保存结果待核对。仍要关闭吗？请先查看最新记录再补记。');
@@ -953,8 +955,8 @@ function renderAccount() {
   } else {
     const signIn=loginLink();
     const target=resumeChannel?'_blank':'_top';
-    body=`<h1>一起滑雪，轻松分账</h1>
-      <p>${pendingInvite?'登录后选择自己的名字。如果没有看到名单，请重新打开原邀请链接。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
+    body=`<h1>${pendingInvite?'你收到了一份旅程邀请':'一起滑雪，轻松分账'}</h1>
+      <p>${pendingInvite?'登录后选择自己的名字，或用昵称加入。没看到名单时，请再打开一次原邀请。':'用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
       <a class="button primary" href="${signIn}" target="${target}" rel="noopener noreferrer">使用 ChatGPT 登录</a>
       <div class="under-form"><span>首次使用？</span><a class="text-button" href="${signIn}" target="${target}" rel="noopener noreferrer">注册雪伴账号</a></div>`;
   }
@@ -1071,7 +1073,7 @@ function manageSharing() {
     return;
   }
   if (!t.sync.shared) {
-    openModal('邀请朋友',esc(t.name),'<p>现在只有你能查看这趟旅程。能打开站点的朋友登录后，可以凭邀请加入并编辑账目。</p><p class="hint">链接可以转发，请只发给同行朋友。</p>',
+    openModal('邀请朋友',esc(t.name),'<p>现在只有你能查看这趟旅程。朋友收到邀请后，可以登录并加入，一起记账。</p><p class="hint">链接可以转发，请只发给同行朋友。</p>',
       '<button data-action="close-modal" class="button">取消</button><button id="start-share" class="button primary">生成邀请链接</button>');
     $('#start-share').onclick=()=>work(()=>invitePanel(t,'invite'));
     return;
@@ -1084,7 +1086,7 @@ async function invitePanel(t,action) {
   const fresh=await readTrip(t.id);
   applyTrip(fresh);
   const link=location.origin+'/#join='+t.id+'.'+key;
-  openModal('邀请朋友',esc(t.name),`<p>持链接、能进入站点的朋友，登录后可以加入并编辑此旅程。</p>
+  openModal('邀请朋友',esc(t.name),`<p>仅分享给同行朋友。他们登录后就能加入这趟旅程，一起记账。</p>
     <div class="field"><label for="invite-link">旅程邀请链接</label><input id="invite-link" readonly value="${esc(link)}"></div>
     <div class="share-buttons"><button class="button primary" id="copy-invite">复制邀请链接</button>${navigator.share?'<button class="button" id="native-share">系统分享</button>':''}</div>
     <div class="share-options"><button class="text-button" id="rotate-invite">更换链接</button><button class="text-button danger" id="disconnect">停止共享</button></div>
@@ -1122,7 +1124,7 @@ async function joinInvite(match) {
   if (!match) {notify('邀请链接不完整，请联系发起人。');return;}
   const [,id,key]=match;
   const path='join/'+id;
-  openModal('正在核对邀请','', '<p>请稍候…</p>');
+  openModal('正在核对邀请','', '<p>请稍候…</p>','',id);
   async function showPicker(hint='') {
     const options=await request(path,'GET',undefined,key);
     if (options.joined) return finish();
@@ -1133,7 +1135,7 @@ async function joinInvite(match) {
       <form id="join-form" hidden autocomplete="off">
         <label for="join-name">我的昵称</label><input id="join-name" maxlength="24" required value="${esc(profile.nickname)}">
         <button class="button primary" id="join-submit" type="submit">加入旅程</button>
-      </form>`);
+      </form>`,'',id);
     if (hint) formError(hint);
     async function submit(selection) {
       try {await request(path,'POST',{...selection,revision:options.revision},key);}
@@ -1167,7 +1169,7 @@ async function joinInvite(match) {
     if (err.status===401) return;
     const hint=err.status===404?'请向发起人索取最新邀请链接。':'联网后点重试，将先核对是否已经加入。';
     openModal('暂时无法核对旅程','',`<p>${esc(err.message)}</p><p class="hint">${hint}</p>`,
-      '<button class="button" data-action="close-modal">关闭</button><button class="button primary" id="join-retry">重试</button>');
+      '<button class="button" data-action="close-modal">关闭</button><button class="button primary" id="join-retry">重试</button>',id);
     $('#join-retry').onclick=()=>work(()=>joinInvite(match));
   }
   try {await showPicker();}
@@ -1185,7 +1187,7 @@ function paintConnection() {
 function adoptDirectory({trips,ids,failed},home) {
   const lostView=viewId && !ids.has(viewId);
   const modal=$('#modal').open;
-  let changed=lostView || knownIds.size!==ids.size || !indexReady || missed.size!==failed.size;
+  let changed=lostView || knownIds.size!==ids.size || (home && !indexReady) || missed.size!==failed.size;
   if (home) indexReady=true;
   knownIds=ids;
   missed=failed;
@@ -1194,10 +1196,10 @@ function adoptDirectory({trips,ids,failed},home) {
   uncertain=failed.has(viewId);
   if (lostView) {
     // Only a revoked active journey may dismiss its editor.
-    if (modal) closeModal();
+    if (modal && modalJourney===viewId) closeModal();
     viewId=null;
     notify('这趟旅程已删除或不再共享');
-  } else if (modal && viewId && latest) {
+  } else if (modal && viewId && modalJourney===viewId && latest) {
     // Keep the edit's base snapshot until it closes. Other trips must still
     // disappear from memory promptly when access is withdrawn.
     trips[trips.indexOf(latest)]=current;
@@ -1205,6 +1207,13 @@ function adoptDirectory({trips,ids,failed},home) {
     const warning=$('#edit-warning');
     if (warning) warning.hidden=!uncertain;
     if (uncertain) {
+      const invite=$('#invite-link');
+      if (invite && !latest.sync.shared) {
+        invite.value='';
+        invite.disabled=true;
+        for (const button of document.querySelectorAll('.share-buttons button,.share-options button')) button.disabled=true;
+        if (warning) warning.textContent='共享已关闭。此邀请已失效。';
+      }
       const copy=$('#settlement-text, #personal-copy');
       if (copy) {
         copy.value='';
@@ -1219,10 +1228,11 @@ function adoptDirectory({trips,ids,failed},home) {
   if (changed || screen!=='ready' || !$('#journeys') && !viewId) render();
 }
 async function refresh() {
-  if (screen!=='ready' || saving || document.hidden || offline) return;
+  if (screen!=='ready' || document.hidden || offline) return;
   // A visibility or reconnect signal after a request starts may reflect a new
   // login or permission change. Coalesce that burst into one trailing read.
-  if (loading) {refreshQueued=true;return;}
+  if (loading || saving) {refreshQueued=true;return;}
+  refreshQueued=false;
   const token=epoch, focus=viewId;
   loading=true;
   try {
