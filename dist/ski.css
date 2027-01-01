@@ -20,6 +20,7 @@ button.stat{display:block;text-align:left;min-width:0;width:100%}
 .heading-actions{padding-top:0}
 .hero{min-height:194px;padding:24px 30px;margin-bottom:18px;border-radius:17px;background:#183741}
 .hero-content{width:100%;min-width:0}
+.hero-art{mask-image:linear-gradient(90deg,transparent,#000 30%)}
 .hero-meta{color:#d4e2e4;gap:15px}
 .hero-kicker{color:#c1e7db;letter-spacing:.125em;margin-bottom:8px}
 .hero-bottom{margin-top:15px;flex-wrap:wrap;gap:10px}
@@ -101,7 +102,8 @@ dialog{max-height:min(90dvh,960px);width:min(600px,94vw);scroll-padding-block:10
 .extras summary{padding:8px 0;cursor:pointer}
 .extras div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .extras input{margin-top:5px;font-size:1rem}
-.split-summary{font-size:.9rem;line-height:1.6}
+.split-summary{font-size:.9rem;line-height:1.6;color:#225743}
+.split-summary.invalid{color:#895532}
 .split-summary>div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 .segment-control button{font-size:.9rem;min-height:40px;padding:8px 2px}
 .segment-control button:not(.selected){color:#53665d}
@@ -202,6 +204,6 @@ dialog{max-height:min(90dvh,960px);width:min(600px,94vw);scroll-padding-block:10
   .stat-icon{padding:5px}
   .stat-icon .icon{width:14px;height:14px}
   .heading-actions .button{padding:7px 9px}
-  .ski-actions button:nth-child(2) span{font-size:.72rem}
+  .ski-actions button span{font-size:.75rem}
   .hero{padding:14px}
 }

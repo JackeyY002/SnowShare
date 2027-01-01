@@ -168,3 +168,16 @@ test('同一笔费用的两份不同修改必须报告冲突，已保存版本�
   assert.deepEqual(remote.trip, theirs);
   assert.equal(mine.expenses[0].note, '住一晚');
 });
+
+test('同一笔转账双方同时登记时，要求核对，不能自动算两次', () => {
+  const base=sharedData(demoState().trips[0]);
+  const local=structuredClone(base), remote=structuredClone(base);
+  const p={from:base.members[1].id,to:base.members[0].id,date:'2027-01-02',amount:12000};
+  local.transfers.push({...p,id:randomUUID()});
+  remote.transfers.push({...p,id:randomUUID()});
+  const merged=mergeTrip(base,local,remote);
+  assert.equal(merged.conflicts.length,1);
+  assert.equal(merged.duplicates[0].id,local.transfers[0].id);
+  remote.transfers[0].amount++;
+  assert.equal(mergeTrip(base,local,remote).conflicts.length,0);
+});
