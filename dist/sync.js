@@ -126,6 +126,13 @@ function matchingCredits(t,credit) {
   });
 }
 
+function matchingPayments(t,payment) {
+  // Same window as a concurrent confirmation, including adjacent time zones.
+  return t.transfers.filter(p=>p.id!==payment.id && p.amount===payment.amount &&
+    p.from===payment.from && p.to===payment.to &&
+    Math.abs(Date.parse(p.date)-Date.parse(payment.date))<=86400000);
+}
+
 function verifyEditContext(base,local,remote) {
   const linked=new Set();
   for (const t of [base,local,remote]) {
@@ -165,15 +172,20 @@ function verifyEditContext(base,local,remote) {
 // A comparison can stay open while someone edits, cancels or replaces a row.
 // Check the same cloud ID and contents before discarding a user's input or
 // rebasing the choice to keep two. Never identify a receipt by amount alone.
-function checkCompared(base,remote,{field,row,input,priorCount}) {
+function checkCompared(base,remote,{field,row,input,priorCount,local}) {
   if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
   verifyEditContext(base,input,remote);
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
     throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
   }
-  // An earlier refund is already in base. Its family, matching legacy
-  // refunds and selected ID have been checked above, not by a three-way merge.
-  if (priorCount) return;
+  // A prior entry is already in the base. Check the entire set that the
+  // user reviewed. Refund history is checked by verifyEditContext above.
+  if (priorCount) {
+    if (field==='transfers' && !same(matchingPayments(base,local),matchingPayments(remote,local))) {
+      throw new Error('核对期间相关转账有变化，请关闭后重新核对。');
+    }
+    return;
+  }
   const matches=mergeTrip(sharedData(base),input,sharedData(remote));
   if (matches.ambiguous || matches.counterpart?.id!==row.id) {
     throw new Error('核对期间又有相似记录。未另记一笔，请关闭后重新核对。');
@@ -224,14 +236,17 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     else if (!intent.comparison.keep) return reviewExisting(original,intent);
     else if (intent.comparison.next) ({base,data}=intent.comparison.next);
   }
-  if (showComparison && !intent.pending && !intent.comparison &&
-      input.expenses.length===original.expenses.length+1) {
-    const local=input.expenses.at(-1);
-    if (local.refundOf && !original.expenses.some(e=>e.id===local.id)) {
-      const matches=matchingCredits(original,local);
-      if (matches.length && same({...input,expenses:input.expenses.slice(0,-1)},sharedData(original))) {
-        intent.comparison={field:'expenses',row:matches.at(-1),local,input,priorCount:matches.length};
-        throw Object.assign(new Error('请核对已记退款。'),{comparison:intent.comparison});
+  if (showComparison && !intent.pending && !intent.comparison && !intent.suggestion) {
+    // A manually recorded payment can duplicate a receipt already visible
+    // on this device. A live suggestion instead verifies the remaining debt.
+    const field=input.transfers.length>original.transfers.length?'transfers':'expenses';
+    const rows=input[field], local=rows.at(-1);
+    if (rows.length===original[field].length+1 && (field==='transfers' || local.refundOf) &&
+        !original[field].some(e=>e.id===local.id)) {
+      const matches=field==='transfers'?matchingPayments(original,local):matchingCredits(original,local);
+      if (matches.length && same({...input,[field]:rows.slice(0,-1)},sharedData(original))) {
+        intent.comparison={field,row:matches.at(-1),local,input,priorCount:matches.length};
+        throw Object.assign(new Error('请核对已有记录。'),{comparison:intent.comparison});
       }
     }
   }

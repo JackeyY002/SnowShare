@@ -933,7 +933,9 @@ function compareRecord(comparison) {
   const credit=local.kind==='refund';
   const heading=transfer?'转账重复了吗？':credit?'这笔退款记过了吗？':'是同一笔吗？';
   const prior=comparison.priorCount;
-  const note=prior?'收款人和退款金额相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
+  const note=prior && credit?
+    '收款人和退款金额相同。'+(!row.refundOf?'旧退款未关联原单。':'')+'请核对商家退款记录。':
+    prior?'转账双方和金额相同。请对照实际转账回单，避免重复记账。':
     '相同的'+(transfer?'转账双方和金额':'付款人、金额和每人份额')+'。若只有一笔，请保留已有记录。';
   const who=transfer?receiptName(local.from)+' → '+receiptName(local.to):
     receiptName(local.payer)+(local.kind==='refund'?'收退款':'垫付')+' · '+Object.keys(local.shares).length+' 人分摊';
@@ -943,7 +945,7 @@ function compareRecord(comparison) {
     <p>${prior>1?'已有 '+prior+' 笔，最近录入':'已有记录'}　${label(row)}</p><p>这次输入　${label(local)}</p>
     <small>${note}</small>
     <button id="compare-existing" class="button primary">${prior?'已记过，不再添加':'只留已有一笔'}</button>
-    <button id="compare-both" class="button">${prior?'另有一笔，保存退款':'确有两笔，都保留'}</button>
+    <button id="compare-both" class="button">${prior?'另有一笔，保存'+(credit?'退款':'转账'):'确有两笔，都保留'}</button>
     <button class="text-button" data-action="close-modal">返回修改</button>
     </div>`);
   returnToEditor=editor;
