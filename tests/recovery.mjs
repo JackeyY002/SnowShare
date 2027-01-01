@@ -102,6 +102,7 @@ async function lostWrite(host, guest) {
   assert.equal((await active(host)).expenses[0].amount, 725);
 
   await guest.click('[data-edit-expense]');
+  await guest.click('#edit-expense');await guest.waitForSelector('#expense-form');
   await guest.click('[data-delete-expense]');
   await guest.click('#confirm-button');
   await guest.reload();
@@ -134,6 +135,7 @@ async function delayedWrite(host, guest) {
   await guest.context().setOffline(true);
   await guest.waitForFunction(() => !navigator.onLine);
   await guest.click('[data-edit-expense]');
+  await guest.click('#edit-expense');await guest.waitForSelector('#expense-form');
   await guest.click('[data-delete-expense]');
   await guest.click('#confirm-button');
   await guest.reload();

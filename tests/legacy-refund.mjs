@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // A tab running the last hosted JS gets the latest book, not a stale
 // revision. It must not push just half of a balanced refund correction.
 import {execFileSync} from 'node:child_process';
@@ -17,8 +18,8 @@ const first={...room,id:'first',kind:'refund',refundOf:room.id,mode:'custom',amo
 const next={...first,id:'second',amount:1001,shares:{p1:500,p2:501}};
 const transfers=[{id:'cash',from:'p2',to:'p1',amount:4500,date:'2027-01-01'}];
 const original=[room,first,next];
-const remove=async(p,target)=>{
-  await click(p,'[data-edit-expense="'+target+'"]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
+const remove=async(p,target,legacy=true)=>{
+  await editExpense(p,'[data-edit-expense="'+target+'"]',legacy);await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
 };
 await run(async()=>{
   const user='old-current',api=await seedBooks(user,1,{...base,members,expenses:original,transfers});
@@ -44,7 +45,7 @@ await run(async()=>{
   assert.match(await p.innerText('#form-error'),/刷新/);await shot(p,'reload-needed');
   assert.deepEqual(result.expenses,original);assert.equal(result.sync.revision,1);
   await newer.goto(url);await newer.waitForSelector('.journey');
-  await latest(newer,id);await remove(newer,'first');await modalClosed(newer);
+  await latest(newer,id);await remove(newer,'first',false);await modalClosed(newer);
   const corrected=await read();assert.deepEqual(corrected.expenses,[room,{...next,shares:{p1:501,p2:500}}]);
   assert.deepEqual(corrected.transfers,transfers);assert.equal(corrected.sync.revision,2);
   await latest(p,id);await net(p,[0,0]);

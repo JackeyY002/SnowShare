@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Same night-of-entry and amount. Only one friend changes bedrooms.
 // Exercise the actual row a keyboard user can identify, then check the IDs.
 import {assert,run,url,device,register,newBook,expense,save,latest,bookId,net,click,
@@ -8,7 +9,7 @@ async function pick(p,name,id){
   const button=before?p.locator('.expense-row[data-edit-expense="'+id+'"]'):
     p.getByRole('button',{name}).and(p.locator('.expense-row'));
   assert.equal(await button.count(),1);
-  await button.focus();await p.keyboard.press('Enter');await p.waitForSelector('#expense-amount');
+  await button.focus();await p.keyboard.press('Enter');await editExpense(p);await p.waitForSelector('#expense-amount');
   assert.equal(await button.getAttribute('data-edit-expense'),id);
 }
 async function addCredit(p,person,id,amount){

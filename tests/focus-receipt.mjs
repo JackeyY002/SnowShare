@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Exercise a real comparison at large text size and a live redraw between checks.
 import {BUILD_VERSION} from '../dist/version.js';
 import {run,url,assert,device,register,newBook,expense,save,click,action,close,ready,fit,shot,inspect,modalClosed,latest,bookId} from './cloud-fixture.mjs';
@@ -58,7 +59,7 @@ await run(async()=>{
     assert.equal(await checked.count(),1);
     assert.equal(await checked.getAttribute('data-edit-expense'),third);
   }
-  await click(b,'[data-edit-expense="'+third+'"]');await b.fill('#expense-amount','21');await save(b);
+  await editExpense(b,'[data-edit-expense="'+third+'"]');await b.fill('#expense-amount','21');await save(b);
   await refresh(a);await a.waitForFunction(()=>document.querySelectorAll('.expense-row')[1].innerText.includes('21.00'));
   assert.equal(await checked.count(),0);
   const actual=(await latest(a,id)).expenses;

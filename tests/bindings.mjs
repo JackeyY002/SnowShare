@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 import {assert,run,url,device,register,newBook,expense,save,net,action,click,close,ready,modalClosed,bookId,latest,inspect,fit,shot} from './cloud-fixture.mjs';
 import {sharedData} from '../dist/shared.js';
 
@@ -75,7 +76,7 @@ await run(async()=>{
   await click(friend,'#modal [data-bill]');await friend.waitForSelector('#copy-bill');
   assert.match(await friend.innerText('#modal-title'),/Kevin/);
   assert.match(await friend.innerText('.bill-row'),/Kevin.*80\.00/);
-  await click(friend,'#modal [data-edit-expense]');await friend.selectOption('#expense-payer',{index:1});await save(friend);
+  await editExpense(friend,'#modal [data-edit-expense]');await friend.selectOption('#expense-payer',{index:1});await save(friend);
   const fixed=await latest(lead,id);
   assert.equal(fixed.expenses.length,1);assert.equal(fixed.expenses[0].id,before.expenses[0].id);
   assert.equal(fixed.expenses[0].payer,fixed.members[1].id);

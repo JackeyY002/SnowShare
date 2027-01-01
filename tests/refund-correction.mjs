@@ -1,10 +1,11 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Removing the first credit must not leave two people with unequal
 // halves of $90 or change what the hotel actually paid.
 import {assert,run,url,device,register,newBook,expense,save,net,action,click,close,
   modalClosed,latest,fit,inspect,shot,payment} from './cloud-fixture.mjs';
 import {BUILD_VERSION} from '../dist/version.js';
 const before=BUILD_VERSION.version==='2.7.17';
-const edit=(p,id)=>click(p,'[data-edit-expense="'+id+'"]');
+const edit=(p,id)=>editExpense(p,'[data-edit-expense="'+id+'"]');
 const remove=(p,id)=>click(p,'[data-delete-expense="'+id+'"]');
 await run(async()=>{
   for(const mode of before?['two','three']:['two','three','paid','settled','overlap','lost','unsent']){

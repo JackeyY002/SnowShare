@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Locate two identical amount-only expenses among real distractors from a
 // large local ledger, edit by ID and verify the other one stayed unchanged.
 import {run,url,assert,device,click,close,ready,save,fit,shot,inspect,latest,bookId} from './cloud-fixture.mjs';
@@ -80,7 +81,7 @@ await run(async()=>{
       }),'find status must be visible above the dock');
       await p.evaluate(()=>document.documentElement.style.fontSize='100%');await p.setViewportSize({width:390,height:844});
     }
-    await target.click();await p.fill('#expense-amount','18.77');await save(p);
+    await target.click();await editExpense(p);await p.fill('#expense-amount','18.77');await save(p);
     assert.deepEqual(await visible(p),['two']);assert.equal(await p.inputValue(field),'博 18');
     assert.match(await p.innerText('#toast'),/查找|搜索|匹配/);
     await click(p,toggle);assert(!await p.isVisible(field));assert.equal((await visible(p)).length,n+(n===100?1:0));

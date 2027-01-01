@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // A real-time split payment across a revoked claim, an offline device, a
 // replacement participant and a delete/undo cycle. No production identities.
 import {readFileSync} from 'node:fs';
@@ -109,7 +110,7 @@ await run(async()=>{
   const dropped=ms(),both=await read(),firstPayments=[4000,4000];check(both,two,firstPayments,clear);
   assert.deepEqual(both.transfers.map(r=>[r.from,r.to]),[[ids[1],ids[0]],[ids[1],ids[0]]]);
   await at(9);
-  await latest(owner,id);await click(owner,'[data-edit-expense="'+room.id+'"]');
+  await latest(owner,id);await editExpense(owner,'[data-edit-expense="'+room.id+'"]');
   await click(owner,'[data-delete-expense]');assert.match(await owner.innerText('.confirm-copy'),/转账/);
   await confirm(owner);await wait(owner,'#restore-expense');const removed=ms();
   check(await read(),[1200],firstPayments,[-8000,8000,0,0]);

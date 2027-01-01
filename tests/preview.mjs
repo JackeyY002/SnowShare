@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Optional, user-started, isolated walkthrough. This file never enters the Worker.
 import {once} from 'node:events';
 import {start,stop,url,device,assert,register,newBook,expense,save,action,click,ready,inspect} from './cloud-fixture.mjs';
@@ -40,7 +41,7 @@ try {
       await p.goto(invite);await register(p,name);await p.getByRole('button',{name,exact:true}).click();
       await p.waitForSelector('#expenses-region');assert.match(await p.innerText('.totals button'),/20\.00/);
       assert(await p.isVisible('.expense-row .category-icon'));
-      await click(p,'.expense-row');await click(p,'.entry-extras summary');
+      await editExpense(p,'.expense-row');await click(p,'.entry-extras summary');
       assert.equal(await p.inputValue('#expense-category'),'travel');
       assert.equal(await p.inputValue('#expense-note'),'仅限本机演练');
       await click(p,'#view-photo');await p.waitForSelector('#photo-preview img');

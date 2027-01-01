@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // One physical group of three with a mistaken fourth name, a combined
 // repayment and two refunds. Each browser gets a different synthetic user.
 import {readFileSync} from 'node:fs';
@@ -22,7 +23,7 @@ const at=async n=>{
   phase=n;assert.equal(stamp(),digest);log('phase',n);
 };
 const confirm=p=>click(p,'#confirm-button');
-const edit=(p,id)=>click(p,'[data-edit-expense="'+id+'"]');
+const edit=(p,id)=>editExpense(p,'[data-edit-expense="'+id+'"]');
 const zero=[0,0,0],first=[-3000,-5000,8000],both=[-601,601,0];
 await run(async()=>{
   const chrome=await launchLocalChrome();

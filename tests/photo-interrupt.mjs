@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // A stale preview cannot repaint. Definitive loss of trip access is different:
 // even a collapsed disclosure must clear the still-open editor and notes.
 import {assert,run,url,device,register,action,click,close,newBook,expense,save,latest,inspect,bucket,shot,fit,ready,modalClosed} from './cloud-fixture.mjs';
@@ -24,7 +25,7 @@ await run(async()=>{
     const id=new URL(link).hash.slice(6).split('.')[0];await close(a);
     await friend.goto(link);await register(friend,'晨');await friend.getByRole('button',{name:'晨',exact:true}).click();
     await friend.waitForSelector('.expense-row');await latest(a,id);
-    await click(friend,'.expense-row');await click(friend,extras);
+    await editExpense(friend,'.expense-row');await click(friend,extras);
     assert.equal(await friend.inputValue('#expense-note'),'团内机密备注');
     const held=latch(),released=latch();
     bucket.beforeRead=()=>{held.release();return released.gate;};
@@ -36,7 +37,7 @@ await run(async()=>{
         await action(a,'manage-members');await click(a,'[data-revoke]');await click(a,'#confirm-binding');
         await a.waitForSelector('#my-identity');await close(a);
       }else{
-        await click(a,'.expense-row');await click(a,extras);await bind(a);await save(a);
+        await editExpense(a,'.expense-row');await click(a,extras);await bind(a);await save(a);
       }
       const reply=friend.waitForResponse(r=>r.url().includes('/photos/'));
       released.release();const response=await reply;await response.finished();

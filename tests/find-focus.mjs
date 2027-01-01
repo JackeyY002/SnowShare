@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Focus should follow a long filtered list without moving to a distant, unrelated row.
 import {run,assert,url,device,click,modalClosed,ready,shot,inspect,save} from './cloud-fixture.mjs';
 import {seedBooks} from './seed-books.mjs';
@@ -13,7 +14,7 @@ await run(async()=>{
   for(const [source,action,next] of [[91,'delete',89],[89,'edit',87],[1,'delete',3]]){
     const target=p.locator('[data-edit-expense=cost'+source+']');
     await target.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await target.focus();
-    await p.keyboard.press('Enter');await p.waitForSelector('#expense-amount');
+    await p.keyboard.press('Enter');await editExpense(p);await p.waitForSelector('#expense-amount');
     if(action==='delete'){
       await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
     }else{
@@ -28,7 +29,7 @@ await run(async()=>{
     console.log(source,action,focus);if(source===91)await shot(p,'deep-focus');
     if(!before) {
       assert.deepEqual([focus.id,focus.visible],['cost'+next,true]);
-      await p.keyboard.press('Enter');await p.waitForSelector('#expense-amount');
+      await p.keyboard.press('Enter');await editExpense(p);await p.waitForSelector('#expense-amount');
       assert.equal(await p.locator('[data-delete-expense]').getAttribute('data-delete-expense'),focus.id);
       await p.keyboard.press('Escape');await modalClosed(p);
     }

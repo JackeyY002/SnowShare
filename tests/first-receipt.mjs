@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Measure foreground handoff from the writer's PUT response, without reload,
 // artificial focus signals, or a test clock. Count any extra reads separately.
 import {setTimeout as delay} from 'node:timers/promises';
@@ -37,7 +38,7 @@ async function pair(stay=false){
   await expense(b,'12','停车',null);
   const outward=await handoff(b,a,'.expense-row');
   const seen=await a.locator('[data-edit-expense]').getAttribute('data-edit-expense');
-  await click(a,'[data-edit-expense]');await a.fill('#expense-title','去程停车');
+  await editExpense(a,'[data-edit-expense]');await a.fill('#expense-title','去程停车');
   const back=await handoff(a,b,'.expense-row:has-text("去程停车")');
   console.log('foreground ms',stay?'original':'reopened',outward,back,'index timings',owner.times,friend.times);
   if(stay && BUILD_VERSION.version==='2.7.6')assert(outward>6000);

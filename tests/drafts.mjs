@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 import {assert,run,url,click,action,ready,device,register,newBook,expense,save,shot,fit,inspect,close,modalClosed,payment} from './cloud-fixture.mjs';
 
 const names=['博','晨','冬','玉','林','Lin Zhang','Mia','George','阿东','雪松','小满'];
@@ -9,7 +10,7 @@ await run(async()=>{
   await expense(p,'36','雪场停车',3,[0,5,11]);
   assert.equal(await p.innerText('#split-preview'),'参与 · 我、林、小满');
   await fit(p);await shot(p,'selection');await save(p);
-  await click(p,'[data-edit-expense]');
+  await editExpense(p,'[data-edit-expense]');
   await p.fill('#expense-amount','55.21');
   await p.fill('#expense-title','改过的停车记录');
   await p.selectOption('#expense-payer',{index:4});

@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // A pair of $18 tickets look alike, but cover different friends. Re-entering
 // by hand the next day cannot recover the original date/order and stable ID.
 import {run,assert,url,click,action,device,modalClosed,ready,expense,save,bookId,latest,
@@ -14,7 +15,7 @@ const row=(id,person)=>({...base.expenses[0],amount:1800,payer:'p1',id,date:'202
 const first=row('first','p2'),second=row('second','p3'),rows=[first,second];
 const undo='#restore-expense';
 const remove=async(p,id='second')=>{
-  await click(p,'[data-edit-expense="'+id+'"]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
+  await editExpense(p,'[data-edit-expense="'+id+'"]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
 };
 await run(async()=>{
   for(const mode of ['two','other-add','lost','unsent','changed','background','navigate','discard','uncertain','payment','credit','personal','same-delete','other-pay']){

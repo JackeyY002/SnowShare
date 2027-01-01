@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // One late arrival, two matching nights, forwarded statements and a real
 // correction after settlement. No clock mocking, clipboard or network egress.
 import {readFileSync} from 'node:fs';
@@ -100,7 +101,7 @@ await run(async()=>{
     await at(5);await latest(a,id);
     const row=a.getByRole('button',{name:/房费.*晨/}).and(a.locator('.expense-row'));
     assert.equal(await row.count(),1);assert.equal(await row.getAttribute('data-edit-expense'),base.expenses[0].id);
-    await row.focus();await a.keyboard.press('Enter');await click(a,'#record-refund');
+    await row.focus();await a.keyboard.press('Enter');await editExpense(a);await click(a,'#record-refund');
     await a.fill('#expense-amount','90');await a.selectOption('#expense-payer',{index:4});await save(a);
     const six=await copy(c,await check(c,2,4,1,refunded),6,'安');
     assert(version(six)>version(joined));assert(six.includes('丁收退款'));
@@ -110,7 +111,7 @@ await run(async()=>{
     await check(a,0,4,3,[19600,0,0,-19600]);await payment(a);
     const clear=await copy(c,await check(c,2,4,4,zero),0,null,true);
     assert(version(clear)>version(six));const paused=ms();
-    await at(8);await latest(b,id);await click(b,'[data-edit-expense="'+credit+'"]');
+    await at(8);await latest(b,id);await editExpense(b,'[data-edit-expense="'+credit+'"]');
     assert.equal(await b.inputValue('#expense-payer'),w);await b.fill('#expense-amount','60');await fit(b);
     await shot(b,'correction');
     await at(9);await save(b);

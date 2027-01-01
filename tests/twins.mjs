@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Same date, title, amount and payer. Only record identity is stable on retry.
 import {BUILD_VERSION} from '../dist/version.js';
 import {run,assert,device,url,register,newBook,expense,save,net,click,action,bookId,latest,
@@ -14,7 +15,7 @@ await run(async()=>{
     await p.goto(url);await register(p,'安');await newBook(p,'从个人账单编辑','博');
     await expense(p,'18','停车',null);await save(p);
     const original=await p.getAttribute('[data-edit-expense]','data-edit-expense');
-    await net(p,[900,-900]);await click(p,'[data-bill]');await click(p,'#modal [data-edit-expense]');
+    await net(p,[900,-900]);await click(p,'[data-bill]');await editExpense(p,'#modal [data-edit-expense]');
     await p.fill('#expense-amount','24');let calls=0;
     await p.route('**/api/books/*',async r=>{
       if(r.request().method()!=='PUT')return r.fallback();
@@ -68,7 +69,7 @@ await run(async()=>{
       console.log('payer and split',rows.length,'participant names visible',rows.some(s=>s.includes('晨')));
       if(!before)assert(rows.some(s=>s.includes('晨')));
     }
-    await click(b,'[data-edit-expense="'+(mode==='delete-pending'?second:original).id+'"]');
+    await editExpense(b,'[data-edit-expense="'+(mode==='delete-pending'?second:original).id+'"]');
     if(mode==='edit-original'){
       await b.locator('.participant').nth(1).click();await b.locator('.participant').nth(2).click();
       assert(await confirmNavigation(b));

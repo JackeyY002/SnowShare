@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Two different registered accounts, including a stale request from before
 // the remove/restore cycle and a draft started while a charge was absent.
 import {randomUUID} from 'node:crypto';
@@ -14,7 +15,7 @@ const row=(id,person)=>({...base.expenses[0],amount:1800,payer:'p1',id,date:'202
   title:'支出',shares:allocate(1800,['p1',person]),note:''});
 const purchases=[row('first','p2'),row('second','p3')];
 const remove=async p=>{
-  await click(p,'[data-edit-expense=second]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
+  await editExpense(p,'[data-edit-expense=second]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
   await modalClosed(p);await ready(p);
 };
 const undo='#restore-expense';
@@ -103,7 +104,7 @@ await run(async()=>{
           }
           await hold;return r.fallback();
         });
-        await click(b,'[data-edit-expense=second]');await click(b,'[data-delete-expense]');
+        await editExpense(b,'[data-edit-expense=second]',mode.endsWith('classic-stale'));await click(b,'[data-delete-expense]');
         blocked=click(b,'#confirm-button');await started;
       }
       if(claim){

@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Edit the first of two connected merchant refunds. A later refund still
 // has its own ID, actual amount, recipient and date.
 import {execFileSync} from 'node:child_process';
@@ -30,7 +31,7 @@ await run(async()=>{
       if(mode==='lost'&&writes===1){assert((await r.fetch()).ok());return r.abort();}
       return r.fallback();
     });
-    await click(p,'[data-edit-expense=first]');
+    await editExpense(p,'[data-edit-expense=first]');
     if(mode.startsWith('old-sync')){
       await click(p,'[data-delete-expense=first]');
       if(before){await click(p,'#confirm-button');await modalClosed(p);}

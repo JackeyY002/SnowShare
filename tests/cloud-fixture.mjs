@@ -95,6 +95,18 @@ async function expense(p,amount,title,payer,selected,reuse=false) {
   }
   await fit(p);
 }
+// Use the actual row and Edit controls. Mixed-client tests explicitly mark
+// pre-preview bundles, whose rows still go directly into a form.
+export async function editExpense(p,selector,legacy=false) {
+  if(selector)await click(p,selector);
+  if(!legacy){
+    await p.waitForSelector('#expense-detail');
+    assert.equal(await p.locator('#modal form, #modal input, #modal select, #modal textarea').count(),0);
+    await click(p,'#edit-expense');
+  }
+  await p.waitForSelector('#expense-form');
+  await ready(p);
+}
 async function save(p) {
   await click(p,'.save-expense');
   await modalClosed(p);

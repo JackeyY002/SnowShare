@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Can the trip owner identify the charge using only a forwarded statement?
 import {assert,run,device,url,click,close,save,shot,fit,inspect,latest,bookId} from './cloud-fixture.mjs';
 import {demoState,allocate,allocateItems,total} from '../dist/ledger.js';
@@ -43,7 +44,7 @@ await run(async()=>{
     const copied=line.match(/整笔 (\$[\d.,]+)/)?.[1];assert.equal(copied,price);
     assert.deepEqual(await lookup(p,'博 '+copied),[key]);
   }
-  await click(p,'.expense-row:visible');await p.fill('#expense-title','回程');await save(p);
+  await editExpense(p,'.expense-row:visible');await p.fill('#expense-title','回程');await save(p);
   const trip=await latest(p,id);
   assert.equal(total(trip),total({expenses:original}));
   assert.deepEqual(trip.expenses,original.map(e=>e.id==='four'?{...e,title:'回程'}:e));

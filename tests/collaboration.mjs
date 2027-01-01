@@ -167,6 +167,7 @@ try {
   const firstNight=original.expenses.find(e=>e.title==='第一晚住宿');
   for(const [p,name] of [[b,'本机房费'],[a,'第一晚房费']]) {
     await click(p,'[data-edit-expense="'+firstNight.id+'"]');
+    await click(p,'#edit-expense');await p.waitForSelector('#expense-form');
     await p.fill('#expense-title',name);
     await submit(p);
   }

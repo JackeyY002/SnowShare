@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Receipt labels, formatted amounts and live filtering after deletion.
 import {assert,run,device,url,click,ready,inspect,modalClosed,fit,shot} from './cloud-fixture.mjs';
 import {seedBooks} from './seed-books.mjs';
@@ -24,7 +25,7 @@ await run(async()=>{
     if(!before)assert.deepEqual(result,answer);
   }
   await p.fill(field,'雪 19.01');assert.deepEqual(await selected(p),['b2','b1']);
-  await click(p,'[data-edit-expense=b2]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
+  await editExpense(p,'[data-edit-expense=b2]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
   await modalClosed(p);await ready(p);
   const active=await p.isVisible(field);
   console.log('16 to 15 rows, filter retained',active,'visible',(await selected(p)).length);
@@ -37,7 +38,7 @@ await run(async()=>{
   }
   const large=await device('finder',320);await large.goto(url);await large.waitForSelector('.journey');await click(large,'.journey');
   await large.setViewportSize({width:320,height:440});await large.evaluate(()=>document.documentElement.style.fontSize='200%');
-  await click(large,'[data-edit-expense=hotel]');await click(large,'#record-refund');
+  await editExpense(large,'[data-edit-expense=hotel]');await click(large,'#record-refund');
   await large.fill('#expense-amount','120');await large.selectOption('#expense-payer','p3');
   await fit(large);await shot(large,'large-refund');
   const visible=await large.evaluate(()=>{

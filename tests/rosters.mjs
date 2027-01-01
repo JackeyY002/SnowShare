@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Two alternating cars and a changing overnight roster, no saved groups.
 import {BUILD_VERSION} from '../dist/version.js';
 import {assert,run,url,device,register,newBook,expense,save,action,click,close,ready,fit,shot,inspect,latest,bookId} from './cloud-fixture.mjs';
@@ -54,7 +55,7 @@ await run(async()=>{
   console.log('A after B twice, lodging and dinner, roster taps',taps,'six riders, 7301 cents, payer outside car');
   await inspect(p);
   if(before)return;
-  await click(p,'[data-edit-expense="'+last.id+'"]');assert(!await p.locator('#same-people, #more-people').count());await close(p);
+  await editExpense(p,'[data-edit-expense="'+last.id+'"]');assert(!await p.locator('#same-people, #more-people').count());await close(p);
   await add(p,'73.01','返程高速',changed);
   await p.setViewportSize({width:320,height:440});await p.evaluate(()=>document.documentElement.style.fontSize='200%');
   await action(p,'add-expense');await p.fill('#expense-amount','0.03');await p.fill('#expense-title','停车');await fit(p);

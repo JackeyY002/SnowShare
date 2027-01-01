@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // A leader sends one person's statement while a second device records real
 // repayments on their behalf. Use two engines, no real accounts or messaging.
 import {readFileSync} from 'node:fs';
@@ -139,7 +140,7 @@ await run(async()=>{
     await payment(c);await verify(c,2,3,clear);await wake(a);await expired(a);
     await at(10);
     await close(a);await verify(a,0,3,clear);await verify(b,1,3,clear);
-    await click(a,'[data-page=overview]');await click(a,'[data-edit-expense="'+original.expenses[0].id+'"]');
+    await click(a,'[data-page=overview]');await editExpense(a,'[data-edit-expense="'+original.expenses[0].id+'"]');
     await click(a,'#record-refund');await a.fill('#expense-amount','8');
     await a.selectOption('#expense-payer',{value:ids[3]});await save(a);
     await verify(a,0,3,[400,0,400,-800],true);

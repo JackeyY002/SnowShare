@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Real browser time, including hours with a charge or a deletion left open.
 // Only local, synthetic accounts. The reference totals avoid the app's ledger.
 import {execFileSync} from 'node:child_process';
@@ -40,7 +41,7 @@ async function join(p,link,name) {
 }
 const money=n=>(n/100).toFixed(2);
 const status=async p=>{await p.waitForSelector('#form-error.visible');await ready(p);return p.innerText('#form-error');};
-const opening=(p,id)=>click(p,'[data-edit-expense="'+id+'"]');
+const opening=(p,id)=>editExpense(p,'[data-edit-expense="'+id+'"]');
 const enter=async (p,id)=>{await p.goto(url);await p.waitForSelector('.journey');return latest(p,id);};
 const remove=async (p,id)=>{await opening(p,id);await click(p,'[data-delete-expense]');await click(p,'#confirm-button');await modalClosed(p);};
 function writes(p){
@@ -112,7 +113,7 @@ await run(async()=>{
     return {sum,net};
   };
   verify(first);
-  await opening(stale,original[1].id);await click(stale,'[data-delete-expense]');
+  await click(stale,'[data-edit-expense="'+original[1].id+'"]');await click(stale,'[data-delete-expense]');
   await enter(draft,id);await expense(draft,'7.25','停车',null,[1,3]);served();
   const staleStatus=writes(stale),draftStatus=writes(draft),heldAt=elapsed();
   await at(1);

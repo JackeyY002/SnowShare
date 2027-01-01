@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // The recipient goes through a chat before signing in. Wait in real time and
 // make sure the original host has the exact new revision before adding for them.
 import {readFileSync} from 'node:fs';
@@ -88,7 +89,7 @@ await run(async()=>{
   assert.match(await a.innerText('.compare-rows'),/已有 2 笔/);assert.equal(puts,0);
   const decision=elapsed();
   await at(4);
-  await click(b,'[data-edit-expense="'+ticket.id+'"]');await b.fill('#expense-title','去程停车');await save(b);
+  await editExpense(b,'[data-edit-expense="'+ticket.id+'"]');await b.fill('#expense-title','去程停车');await save(b);
   const changed=await latest(b,id);
   assert.deepEqual(changed.expenses,[{...ticket,title:'去程停车'},pair[1]]);
   await at(5);
@@ -125,7 +126,7 @@ await run(async()=>{
   await payment(b);await payment(b);await check(a,3,zero);await check(b,3,zero);
   await at(8);
   await click(b,'[data-page=overview]');
-  await click(b,'[data-edit-expense="'+pair[1].id+'"]');await click(b,'#record-refund');
+  await editExpense(b,'[data-edit-expense="'+pair[1].id+'"]');await click(b,'#record-refund');
   await b.fill('#expense-amount','18.01');await b.selectOption('#expense-payer',{value:people[3]});await save(b);
   await check(a,3,afterRefund,true);await check(b,3,afterRefund,true);
   await at(9);

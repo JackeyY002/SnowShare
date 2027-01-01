@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 import {assert,run,ready,url,click,action,close,inspect,device,register,newBook,expense,save,enter,modalClosed} from './cloud-fixture.mjs';
 
 const asUser=(p,id)=>p.context().setExtraHTTPHeaders(id?{'x-fixture':id}:{});
@@ -59,7 +60,7 @@ await run(async()=>{
   await host.waitForSelector('#form-error.visible');
   assert.match(await host.innerText('#form-error'),/核对/);
   await host.unroute('**/api/books/*');
-  await enter(friend);await click(friend,'[data-edit-expense]');
+  await enter(friend);await editExpense(friend,'[data-edit-expense]');
   await click(friend,'[data-delete-expense]');await click(friend,'#confirm-button');
   await save(host);
   await enter(host);assert.equal(await host.locator('.expense-row').count(),0);

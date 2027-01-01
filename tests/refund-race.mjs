@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Both screens see the same saved purchase. A stale refund cannot survive a
 // change to its source or another credit, even if the roster did not change.
 import {execFileSync} from 'node:child_process';
@@ -8,7 +9,7 @@ import {demoState} from '../dist/ledger.js';
 import {seedBooks} from './seed-books.mjs';
 const before=BUILD_VERSION.version==='2.5.0';
 const credit=async(p,amount,index)=>{
-  await click(p,'[data-edit-expense]');await click(p,'#record-refund');
+  await editExpense(p,'[data-edit-expense]');await click(p,'#record-refund');
   await p.fill('#expense-amount',amount);await p.selectOption('#expense-payer',{index:index+1});
 };
 await run(async()=>{
@@ -26,10 +27,10 @@ await run(async()=>{
     if(mode==='correction')await shot(b,'refund-large');
     if(mode==='refund'){await credit(a,'12',0);await save(a);}
     if(mode==='correction'){
-      await click(a,'[data-edit-expense]');await a.fill('#expense-amount','240');await save(a);
+      await editExpense(a,'[data-edit-expense]');await a.fill('#expense-amount','240');await save(a);
     }
     if(mode==='delete'){
-      await click(a,'[data-edit-expense]');await click(a,'[data-delete-expense]');await click(a,'#confirm-button');await modalClosed(a);
+      await editExpense(a,'[data-edit-expense]');await click(a,'[data-delete-expense]');await click(a,'#confirm-button');await modalClosed(a);
     }
     if(mode==='different'){await expense(a,'12.02','加油',0);await save(a);}
     const current=await latest(a,id);
@@ -60,13 +61,13 @@ await run(async()=>{
     if(old){
       await p.waitForSelector('#form-error.visible');
       p.once('dialog',d=>d.accept());await close(p);await modalClosed(p);
-      await click(p,'[data-edit-expense]');assert(!await p.locator('#record-refund').count());
+      await editExpense(p,'[data-edit-expense]');assert(!await p.locator('#record-refund').count());
       console.log('BEFORE legacy integer IDs rejected, mixed entry module has no refund shortcut');
     }else{
       await modalClosed(p);
       const fresh=await latest(p,id);assert.equal(fresh.expenses.length,2);
       assert.deepEqual(fresh.expenses[1].shares,{2:2,10:1});
-      await click(p,'[data-edit-expense="'+fresh.expenses[1].id+'"]');await click(p,'#record-refund');
+      await editExpense(p,'[data-edit-expense="'+fresh.expenses[1].id+'"]');await click(p,'#record-refund');
       await p.fill('#expense-amount','0.03');await p.selectOption('#expense-payer','10');await save(p);
       await net(p,[1,-1,0]);
       const check=await latest(p,id);assert.deepEqual(check.expenses[1].shares,check.expenses[2].shares);

@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // An apparent mistake may already have been settled by another member.
 // Keep payment records even when a deletion is explicitly reconfirmed.
 import {run,url,device,register,newBook,expense,save,action,click,close,net,
@@ -5,7 +6,7 @@ import {run,url,device,register,newBook,expense,save,action,click,close,net,
 import {BUILD_VERSION} from '../dist/version.js';
 const before=BUILD_VERSION.version==='2.6.8';
 const clear=[0,0,0,0];
-const ask=async p=>{await click(p,'[data-edit-expense]');await click(p,'[data-delete-expense]');};
+const ask=async p=>{await editExpense(p,'[data-edit-expense]');await click(p,'[data-delete-expense]');};
 const confirm=async p=>{await click(p,'#confirm-button');await modalClosed(p);};
 await run(async()=>{
   for (const mode of ['new-payment','reversed','strangers','recorded','retry']){

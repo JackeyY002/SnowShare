@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Capture a short, reproducible local walkthrough. No real photos or invitation leaves this process.
 import {run,url,register,newBook,action,click,close,expense,save,device,latest,fit,shot,inspect,bucket,net,modalClosed,ready,assert} from './cloud-fixture.mjs';
 import {BUILD_VERSION} from '../dist/version.js';
@@ -38,7 +39,7 @@ await run(async()=>{
   await save(a);assert.equal(bucket.writes,1);const saved=(await latest(b,id)).expenses[0];
   assert.deepEqual(Object.values(saved.shares),[601,600,600]);assert(saved.photo);
   await capture(b,'other');
-  await click(b,'.expense-row');await click(b,'.entry-extras summary');
+  await editExpense(b,'.expense-row');await click(b,'.entry-extras summary');
   await click(b,'#view-photo');await b.waitForSelector('#photo-preview img');
   await b.locator('#photo-preview img').evaluate(img=>img.decode());
   await click(b,'#photo-preview');await capture(b,'open');await close(b);await modalClosed(b);

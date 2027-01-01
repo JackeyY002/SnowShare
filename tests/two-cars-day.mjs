@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Four synthetic clients in a group of twelve. Real-time option uses a
 // fixed worker and the same phone actions as the short rehearsal.
 import {readFileSync} from 'node:fs';
@@ -148,7 +149,7 @@ await run(async()=>{
   assert.equal(count,firstRound.length);assert.equal(payments.reduce((sum,t)=>sum+t.amount,0),174400);
   log('first settlement cleared via suggestions',count);
   await at(9);
-  await latest(h,id);await click(h,'[data-edit-expense="'+originalRows[5].id+'"]');await click(h,'#record-refund');
+  await latest(h,id);await editExpense(h,'[data-edit-expense="'+originalRows[5].id+'"]');await click(h,'#record-refund');
   await h.fill('#expense-amount','80');await h.selectOption('#expense-payer',{value:people[6]});await save(h);
   await checkAll(8,afterCredit);assert.deepEqual(payments,firstRound);await shot(g,'refund-plan');
   await at(10);

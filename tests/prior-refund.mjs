@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // An old backup can already include a merchant credit without the original
 // receipt's ID. Never silently add an identical credit or change that old row.
 import {randomUUID} from 'node:crypto';
@@ -14,7 +15,7 @@ const transfers=['p2','p3'].map((from,i)=>({id:'repay'+i,from,to:'p1',amount:100
 const initial=[2000,-4000,2000,0],doubled=[4000,-8000,4000,0];
 const nets=t=>Object.values(balances(t)).map(v=>v.net);
 const start=async(p,amount='60',recipient='p2')=>{
-  await click(p,'[data-edit-expense=stay]');await click(p,'#record-refund');
+  await editExpense(p,'[data-edit-expense=stay]');await click(p,'#record-refund');
   await p.fill('#expense-amount',amount);await p.selectOption('#expense-payer',recipient);
   await click(p,'.save-expense');
 };

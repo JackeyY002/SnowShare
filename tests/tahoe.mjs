@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 import {checkDoublePayment} from './double-payment.mjs';
 import {checkRecovery} from './tahoe-recovery.mjs';
 // Independent integer-cent oracle. Never derive expected values from the ledger implementation.
@@ -88,7 +89,7 @@ async function route(solo) {
     }
     await close(a);
     assert.match(await a.innerText('.totals button'),/600\.00/);
-    await click(a,'[data-edit-expense]');assert.equal(await a.locator('input[name=participant]:checked').count(),1);
+    await editExpense(a,'[data-edit-expense]');assert.equal(await a.locator('input[name=participant]:checked').count(),1);
     await click(a,'#toggle-all');await save(a);
   }
   assert.match(await a.innerText('.totals button'),/120\.00/);
@@ -178,7 +179,7 @@ async function route(solo) {
   // Review only the effect of the changed row; real transfers stay untouched.
   const secondNight=final.expenses[2].id;
   const select='[data-edit-expense="'+secondNight+'"]';
-  await latest(a,id);await click(a,select);
+  await latest(a,id);await editExpense(a,select);
   await a.fill('#expense-title','次晚房费（改名）');assert(await a.isHidden('#edit-impact'));
   await a.fill('#expense-amount','660.01');
   const penny=await a.innerText('#edit-impact');
@@ -193,7 +194,7 @@ async function route(solo) {
     assert.deepEqual(updated.transfers,final.transfers);
     await net(p,[-100,500,-100,-100,-100,-100]);
   }
-  await latest(a,id);await click(a,select);await a.fill('#expense-amount','660');
+  await latest(a,id);await editExpense(a,select);await a.fill('#expense-amount','660');
   await a.fill('#expense-title','次晚房费');await save(a);
   const restored=await all(zero,7,9);
   assert.deepEqual(restored.transfers,final.transfers);

@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Lodging is fully settled. A late skier joins. The accommodation refunds
 // someone else. Neither changing the purchase nor a cash transfer represents it.
 import {BUILD_VERSION} from '../dist/version.js';
@@ -9,7 +10,7 @@ const addMember=async(p,name)=>{
   await action(p,'manage-members');await p.fill('#member-name',name);
   await click(p,'#add-member-form [type=submit]');await ready(p);await close(p);await modalClosed(p);
 };
-const open=async(p,id)=>{await click(p,'[data-edit-expense="'+id+'"]');await click(p,'#record-refund');};
+const open=async(p,id)=>{await editExpense(p,'[data-edit-expense="'+id+'"]');await click(p,'#record-refund');};
 const fill=async(p,amount,index)=>{
   await p.fill('#expense-amount',amount);
   if(index!==undefined)await p.selectOption('#expense-payer',{index:index+1});
@@ -29,14 +30,14 @@ await run(async()=>{
   const row=t.expenses[0],ids=t.members.map(m=>m.id),base=t.transfers;
   assert.equal(base.length,2);assert.deepEqual(base.map(r=>r.amount),[10000,10000]);
   assert.equal(Object.keys(row.shares).length,3);
-  await click(p,'[data-edit-expense]');
+  await editExpense(p,'[data-edit-expense]');
   await fit(p);await shot(p,'refund-start');
   if(before){
     assert(!await p.locator('#record-refund').count());
     await p.fill('#expense-amount','240');await save(p);await dollars(p,240);
     await net(p,[-4000,2000,2000,0]);await shot(p,'wrong-payer');
     console.log('BEFORE edit to 240 makes original payer owe 40 instead of receiving 20');
-    await latest(p,id);await click(p,'[data-edit-expense]');await p.fill('#expense-amount','300');await save(p);
+    await latest(p,id);await editExpense(p,'[data-edit-expense]');await p.fill('#expense-amount','300');await save(p);
     await expense(p,'-60','',1,[0,1,2]);await click(p,'.save-expense');await p.waitForSelector('#form-error.visible');
     p.once('dialog',d=>d.accept());await close(p);
     await net(p,[0,0,0,0]);await action(p,'transfer');await p.selectOption('#paid-by',{index:1});
@@ -72,13 +73,13 @@ await run(async()=>{
   assert.deepEqual(await p.locator('.payment:not(.history) b').allInnerTexts(),['博','我','博','晨']);
   const bill=await readBill(p,2);assert.match(bill,/收退款.*60\.00/);assert.match(bill,/抵扣.*20\.00/);assert(!bill.includes('丁'));
   const absent=await readBill(p,4);assert(!/退款|房费/.test(absent));
-  await latest(p,id);await click(p,'[data-edit-expense="'+row.id+'"]');
+  await latest(p,id);await editExpense(p,'[data-edit-expense="'+row.id+'"]');
   assert(await p.locator('#expense-amount').isEditable()===false);
   await click(p,'[data-delete-expense]');assert.match(await p.innerText('#form-error'),/退款/);await close(p);
-  await click(p,'[data-edit-expense="'+refund.id+'"]');await fill(p,'60',3);await save(p);
+  await editExpense(p,'[data-edit-expense="'+refund.id+'"]');await fill(p,'60',3);await save(p);
   await net(p,[2000,2000,2000,-6000]);const agent=await readBill(p,4);
   assert.match(agent,/代收/);assert(!/仅垫付|\-\$0\.00/.test(agent));
-  await latest(p,id);await click(p,'[data-edit-expense="'+refund.id+'"]');
+  await latest(p,id);await editExpense(p,'[data-edit-expense="'+refund.id+'"]');
   await fill(p,'60',1);await save(p);
   await net(p,[2000,-4000,2000,0]);await payment(p);await payment(p);
   const done=await latest(p,id);assert.deepEqual(done.transfers.slice(0,2),base);

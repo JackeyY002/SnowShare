@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Keep the first PUT in flight after the user loses the connection.
 import {assert,run,url,click,action,device,register,newBook,save,expense,latest,shot,inspect,bucket,transport} from './cloud-fixture.mjs';
 import {BUILD_VERSION} from '../dist/version.js';
@@ -48,7 +49,7 @@ await run(async()=>{
     await save(a);assert.deepEqual((await latest(other,id)).expenses,[first]);
     console.log('after review attempts',bucket.writes,'retained original photo',!!first.photo,'removed by user',old);
     assert.equal(bucket.writes,2);assert.equal(bucket.objects.size,1);
-    await click(a,'.expense-row');await click(a,'[data-delete-expense]');await click(a,'#confirm-button');
+    await editExpense(a,'.expense-row');await click(a,'[data-delete-expense]');await click(a,'#confirm-button');
     await a.waitForSelector('#restore-expense');bucket.failPut=true;
     await click(a,'#restore-expense');
     const available=await a.isVisible('#restore-expense');

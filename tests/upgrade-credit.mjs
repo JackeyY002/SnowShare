@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // One continuing trip across a front-end upgrade. Three synthetic accounts,
 // two generations of JS, one pinned local Worker, a fresh in-memory DB.
 import {setTimeout as delay} from 'node:timers/promises';
@@ -38,7 +39,8 @@ async function join(p,link,name) {
   await p.goto(link);await register(p,name);
   await p.getByRole('button',{name,exact:true}).click();await p.waitForSelector('#expenses-region');
 }
-const open=(p,id)=>click(p,'[data-edit-expense="'+id+'"]');
+const open=(p,id)=>editExpense(p,'[data-edit-expense="'+id+'"]',legacyPages.has(p));
+const legacyPages=new WeakSet();
 const money=n=>(n/100).toFixed(2);
 const calendarDay=p=>p.evaluate(()=>new Date().toLocaleDateString('sv-SE'));
 const snapshot=t=>t.expenses.reduce((n,e)=>n+(e.kind==='refund'?-1:1)*e.amount,0);
@@ -56,7 +58,7 @@ await run(async()=>{
   const a=await device('ann',390),b=await device('bo',360),c=await device('chen',430);
   const audit=await device('ann',960);
   for(const p of [a,b,c,audit])p.setDefaultTimeout(18000);
-  const legacyServed=await oldApp(b);
+  const legacyServed=await oldApp(b);legacyPages.add(b);
   // A browser timezone override, never a fake clock. The account sees a local
   // calendar date change if the actual run straddles 12:00 UTC.
   if(process.env.SNOWSHARE_BROWSER!=='webkit'){

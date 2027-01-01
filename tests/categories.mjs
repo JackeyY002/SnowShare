@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Same payment across two members. All identities, photos and storage are isolated.
 import {assert,run,url,click,action,close,device,register,newBook,expense,save,latest,shot,fit,inspect,bucket,net,modalClosed,bookId,ready,shots} from './cloud-fixture.mjs';
 import {seedBooks} from './seed-books.mjs';
@@ -6,7 +7,7 @@ import {BUILD_VERSION} from '../dist/version.js';
 
 const field='#expense-category', title='#expense-title', amount='#expense-amount';
 const toggle=p=>click(p,'.entry-extras summary');
-const edit=(p,row)=>click(p,'[data-edit-expense="'+row.id+'"]');
+const edit=(p,row)=>editExpense(p,'[data-edit-expense="'+row.id+'"]');
 const parking='北坡停车', note='仅供同团核对', categories={stay:'住宿',travel:'交通',food:'餐饮',gear:'装备租赁',lift:'雪票'};
 const capture=async(p,name)=>{
   await ready(p);await fit(p);
@@ -197,7 +198,7 @@ await run(async()=>{
   await expectMark(a,gear);
   const big=a.locator('[data-edit-expense="'+gear.id+'"]');
   await big.evaluate(n=>n.scrollIntoView({block:'center'}));await capture(a,'large-320');
-  await big.focus();await a.keyboard.press('Enter');await toggle(a);
+  await big.focus();await a.keyboard.press('Enter');await editExpense(a);await toggle(a);
   await a.locator(field).evaluate(n=>n.scrollIntoView({block:'center'}));
   await grouped(a,'装备租赁');await capture(a,'large-choice-320');
   await close(a);await modalClosed(a);

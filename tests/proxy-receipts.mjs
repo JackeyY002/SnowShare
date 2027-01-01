@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Real equal amount receipts and copied ones have no unique issuer key.
 // Review only the exact proxy match, keep the original identity on either path.
 import {assert,run,url,device,register,expense,save,action,click,close,latest,ready,
@@ -61,7 +62,7 @@ await run(async()=>{
       if(['another','edit','remove'].includes(mode)){
         if(mode==='another'){await expense(b,'18.01','停车',null);await save(b);}
         else {
-          await click(b,'[data-edit-expense="'+ticket.id+'"]');
+          await editExpense(b,'[data-edit-expense="'+ticket.id+'"]');
           if(mode==='edit'){await b.fill('#expense-title','过路费');await save(b);}
           else {await click(b,'[data-delete-expense]');await click(b,'#confirm-button');await modalClosed(b);}
         }

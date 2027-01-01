@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Invite via a loopback URL, never an external account, live photo or external share.
 import {seedBooks} from './seed-books.mjs';
 import {demoState,allocate} from '../dist/ledger.js';
@@ -16,7 +17,7 @@ const pick=async(page,text)=>{
   await page.setInputFiles('#photo-file',{name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(sample,'base64')});
   await page.waitForSelector('#photo-preview img');
 };
-const open=async(page,id)=>{await click(page,'[data-edit-expense="'+id+'"]');await click(page,'.entry-extras summary');};
+const open=async(page,id)=>{await editExpense(page,'[data-edit-expense="'+id+'"]');await click(page,'.entry-extras summary');};
 const defer=()=>{let release;const gate=new Promise(r=>release=r);return {gate,release};};
 const watch=p=>p.evaluate(()=>{
   window.previews=0;
@@ -116,10 +117,10 @@ await run(async()=>{
   await seedBooks('legacy-photo',1,{...source,members,expenses:[placeholder]});
   const p=await device('legacy-photo',360);await p.goto(url);await p.waitForSelector('.journey');
   const oldId=await p.getAttribute('[data-trip]','data-trip');await click(p,'.journey');
-  await click(p,'.expense-row');await pick(p,'原始占位停车单');await save(p);
+  await editExpense(p,'.expense-row');await pick(p,'原始占位停车单');await save(p);
   const original=(await latest(p,oldId)).expenses[0];
   assert.equal(original.title,'支出');assert(original.photo);assert.deepEqual(original.shares,placeholder.shares);
-  await click(p,'.expense-row');await click(p,'#record-refund');await p.fill('#expense-amount','3');
+  await editExpense(p,'.expense-row');await click(p,'#record-refund');await p.fill('#expense-amount','3');
   await p.selectOption('#expense-payer',{index:1});await save(p);
   const rows=(await latest(p,oldId)).expenses;
   assert.equal(rows[1].title,'原单退款');assert.equal(rows[1].refundOf,original.id);

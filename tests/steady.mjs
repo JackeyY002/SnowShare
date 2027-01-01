@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // --hour is a wall-time run. --check exercises only the actions, not the duration.
 // Synthetic profiles, local Worker and in-memory SQLite; no external network.
 import {setTimeout as delay} from 'node:timers/promises';
@@ -52,7 +53,7 @@ await run(async()=>{
   await latest(lead,id);
   await expense(friend,'12','停车',null);
   await measured(friend,lead,p=>rows(p,1));
-  await click(lead,'[data-edit-expense]');await lead.fill('#expense-title','去程停车');
+  await editExpense(lead,'[data-edit-expense]');await lead.fill('#expense-title','去程停车');
   await measured(lead,friend,p=>visible(p,'.expense-row:has-text("去程停车")'));
   await friend.goto(original);await rows(friend,1);
   assert.equal(await friend.locator('.member-tag').count(),3);

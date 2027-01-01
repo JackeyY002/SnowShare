@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Distinct held views, real elapsed time. No mock clock, shared production
 // state, or saved identities. Start from a frozen Worker and a fresh memory DB.
 import {setTimeout as pause} from 'node:timers/promises';
@@ -75,7 +76,7 @@ await run(async()=>{
 
   await at(3);
   await latest(a,id);await latest(b,id);
-  await click(b,'[data-edit-expense="'+part.expenses[1].id+'"]');await b.fill('#expense-amount','20');
+  await editExpense(b,'[data-edit-expense="'+part.expenses[1].id+'"]');await b.fill('#expense-amount','20');
   let attempts=0;
   await a.route('**/api/books/*',async r=>{
     if(r.request().method()!=='PUT')return r.fallback();

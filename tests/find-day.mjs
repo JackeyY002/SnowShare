@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // The date heading is outside each row. A list of button names should still
 // distinguish two otherwise identical consecutive-day expenses.
 import {run,assert,url,device,click,save,modalClosed,bookId,latest,fit,shot,inspect} from './cloud-fixture.mjs';
@@ -51,7 +52,7 @@ await run(async()=>{
     console.log('Search Enter goes to first result',enter);
     assert.equal(enter,'second');assert(!await p.isVisible('#modal'));
   }
-  await p.keyboard.press('Enter');await p.waitForSelector('#expense-amount');
+  await p.keyboard.press('Enter');await editExpense(p);await p.waitForSelector('#expense-amount');
   const heading=await p.innerText('#modal .modal-head');console.log('editor shows date',secondDay.test(heading));
   if(before){assert(!secondDay.test(heading));return;}
   assert(secondDay.test(heading));
@@ -65,7 +66,7 @@ await run(async()=>{
   await p.evaluate(()=>document.documentElement.style.fontSize='100%');await p.setViewportSize({width:390,height:844});
   await p.fill('#expense-title','停车');await save(p);
   const t=await latest(p,id);assert.deepEqual(t.expenses,rows.map(e=>e.id==='second'?{...e,title:'停车'}:e));
-  await click(p,'[data-edit-expense=second]');await click(p,'#record-refund');
+  await editExpense(p,'[data-edit-expense=second]');await click(p,'#record-refund');
   assert(secondDay.test(await p.innerText('.modal-head')));
   await p.keyboard.press('Escape');await modalClosed(p);
   await click(p,'[data-page=settlements]');await click(p,'[data-bill=p3]');

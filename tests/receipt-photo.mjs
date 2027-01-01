@@ -1,3 +1,4 @@
+import {editExpense} from './cloud-fixture.mjs';
 // Real image decoding, upload and preview. Only synthetic receipts and accounts.
 import {assert,run,url,click,action,close,device,register,newBook,ready,save,latest,shot,fit,inspect,bucket,net,modalClosed,transport} from './cloud-fixture.mjs';
 import { BUILD_VERSION } from '../dist/version.js';
@@ -24,7 +25,7 @@ const putImage=async(p,red=false)=>{
 };
 const extras=async p=>{await click(p,'.entry-extras summary');await p.waitForSelector('#expense-note');assert.equal(await p.innerText('#photo-warning'),warning);};
 const view=async p=>{await click(p,'#view-photo');await p.waitForSelector('#photo-preview img');await p.locator('#photo-preview img').evaluate(img=>img.decode());};
-const open=async(p,e)=>click(p,'[data-edit-expense="'+e.id+'"]');
+const open=async(p,e)=>editExpense(p,'[data-edit-expense="'+e.id+'"]');
 const issue=async p=>{await click(p,'.save-expense');await p.waitForSelector('#form-error.visible');return p.innerText('#form-error');};
 const changes=p=>p.locator('input[name=participant]:checked').count();
 const note='仅团内 <b>保密</b> · 手套箱第二张';
