@@ -59,6 +59,7 @@ test('preserve old unrelated, explicit and non-equal credit shares',()=>{
   assert.equal(refundRemoval(book,next),undefined);
   assert.equal(refundRemoval(book,{...row,refundOf:undefined}),undefined);
   bill.mode='custom';assert.equal(refundRemoval(book,row),undefined);bill.mode='equal';
+  next.values={};row.values={};assert.deepEqual(refundRemoval(book,row).impact.shares,{p1:600,p2:601});
   next.values={p1:'5',p2:'5.01'};assert.equal(refundRemoval(book,row),undefined);
   delete next.values;
   next.shares={p1:490,p2:511};assert.equal(refundRemoval(book,row),undefined);

@@ -314,6 +314,8 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   preview();(full?receiver:input).focus({preventScroll:true});
   return {save(){
     const cents=toCents(input.value), shares=split(cents);
+    if (previous && existing && cents!==existing.amount && !refundCorrection)
+      throw new Error('页面刚更新，请刷新旅程后核对原单，再修改退款。');
     if (!receiver.value) { receiver.focus(); throw new Error('请选择实际收到商家退款的人。'); }
     return onSave({
       ...(existing || {id,kind:'refund',refundOf:source.id,category:'other',date:today(),mode:'custom',note:'',title}),

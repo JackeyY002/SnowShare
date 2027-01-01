@@ -13,13 +13,13 @@ const first={...cost,id:'first',kind:'refund',refundOf:cost.id,mode:'custom',amo
 const next={...first,id:'second',payer:'p2',amount:1002,shares:shares([250,250,251,251])};
 const prev='9d3057f9e2b5bb1545c96ea884091ef4883c5b61';
 await run(async()=>{
-  for(const mode of before?['edit','old-sync']:['edit','lost','retarget','old-entry','old-sync','old-amount']){
+  for(const mode of before?['edit','old-sync']:['edit','lost','retarget','old-entry','old-sync','old-amount','old-app','old-sync18']){
     const key='adjust-'+mode;
     const api=await seedBooks(key,1,{...base,members,expenses:[cost,first,next],transfers:[]});
     const p=await device(key,320);
     if(mode.startsWith('old-')){
-      const name=mode==='old-entry'?'entry':'sync';
-      const body=execFileSync('git',['show',prev+':dist/'+name+'.js'],{encoding:'utf8'});
+      const name=mode==='old-entry'?'entry':mode==='old-app'?'app':'sync';
+      const body=execFileSync('git',['show',(mode==='old-sync18'?'95cbf85bd323a04dfa1da0b466dbcbcf3465d604':prev)+':dist/'+name+'.js'],{encoding:'utf8'});
       await p.route('**/'+name+'.js',r=>r.fulfill({status:200,contentType:'text/javascript',body}));
     }
     await p.goto(url);await p.waitForSelector('.journey');const id=await bookId(p);await latest(p,id);
@@ -31,7 +31,7 @@ await run(async()=>{
       return r.fallback();
     });
     await click(p,'[data-edit-expense=first]');
-    if(mode==='old-sync'){
+    if(mode.startsWith('old-sync')){
       await click(p,'[data-delete-expense=first]');
       if(before){await click(p,'#confirm-button');await modalClosed(p);}
     }else {

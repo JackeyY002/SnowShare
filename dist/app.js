@@ -973,13 +973,13 @@ function deleteExpense(id) {
   const item=trip().expenses.find(e=>e.id===id);
   if (!item) return;
   if (trip().expenses.some(e=>e.refundOf===id)) return formError('这笔支出已有退款。请先删除对应退款。');
-  if (!cloud.refundRemoval && hasOtherCredits(trip(),item))
+  if (!cloud.refundCorrection && hasOtherCredits(trip(),item))
     return formError('页面刚更新，请刷新旅程后核对原单，再删除退款。');
   const editor=holdEditor('[data-delete-expense]');
   const verb=item.kind==='refund'?'收到退款':'支付';
   const warning=trip().transfers.length?'已记转账会保留，可能需要反向结算。':'将从整趟旅程删除这笔记录。';
   const hint=splitHints(trip()).get(id);
-  const correction=cloud.refundRemoval?.(trip(),item);
+  const correction=cloud.refundCorrection?.(trip(),item);
   const rounding=correction?'为平分原单净额，会调整同单其余退款的尾分。':'';
   confirmRemoval('删除这笔记录？',
     `<strong>${esc(item.title)}</strong><span>${item.date} · ${esc(receiptName(item.payer))}${verb} ${money(item.amount)}</span>`,
