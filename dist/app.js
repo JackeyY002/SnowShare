@@ -261,25 +261,32 @@ function ledgerHeader(t) {
     </section>`;
 }
 
-// Only disambiguate otherwise identical amount-only rows. A title or a
-// sequence number would not identify which real receipt a friend intended.
+// Same-day lodging and its credits may share a title, price and payer.
+// Show the roster difference only where it helps identify the receipt.
 function splitHints(t) {
   const groups=new Map(),hints=new Map();
   for (const e of t.expenses) {
-    if(e.title!=='支出' || e.kind==='refund') continue;
-    const key=JSON.stringify([e.date,e.payer,e.amount,Object.keys(e.shares).length]);
+    const refund=e.kind==='refund';
+    // Untitled expenses still need the roster even for someone who sat out.
+    const share=refund || e.title!=='支出' ? e.shares[t.me] : null;
+    const key=JSON.stringify([e.date,refund,e.title,e.payer,e.amount,Object.keys(e.shares).length,share]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(e);
   }
   for(const rows of groups.values()){
     if(rows.length<2)continue;
-    const common=t.members.filter(m=>rows.every(e=>Object.hasOwn(e.shares,m.id)));
+    const count=new Map();
+    for(const row of rows)for(const id of Object.keys(row.shares))count.set(id,(count.get(id)||0)+1);
+    if(count.size===Object.keys(rows[0].shares).length)continue;
     for(const row of rows){
       const names=t.members.filter(m=>Object.hasOwn(row.shares,m.id));
-      if(names.length===common.length)continue;
-      const side=names.length<=3?names:names.filter(m=>!common.includes(m));
-      const list=side.slice(0,3).map(m=>m.name).join('、');
-      hints.set(row.id,(side.length===names.length?'分摊人 ':'其中有 ')+list+(side.length>3?' 等':''));
+      // Prefer less common names before truncating a long list.
+      const short=names.length<=3;
+      const side=short?names:names.filter(m=>count.get(m.id)<rows.length)
+        .sort((a,b)=>count.get(a.id)-count.get(b.id));
+      const list=side.slice(0,3).map(m=>receiptName(m.id)).join('、');
+      const label=short?(row.kind==='refund'?'抵扣人 ':'分摊人 '):'其中有 ';
+      hints.set(row.id,label+list+(side.length>3?' 等':''));
     }
   }
   return hints;
