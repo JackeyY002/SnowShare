@@ -1,0 +1,36 @@
+.DS_Store
+node_modules/
+*.log
+.sites-runtime/
+.openai/
+
+# Local configuration, worktrees and generated files
+selfdata.json
+local-secrets/
+.secrets/
+secrets/
+.worktrees/
+.cache/
+.rules-sync.json
+rules.zip
+.claude/settings.local.json
+CLAUDE.local.md
+logs/
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+.venv/
+docker-images/
+*.tar
+build/
+
+# dist/ contains maintained application source. Only this metadata is generated.
+/dist/version.js
+
+# Private trip exports
+雪伴账本-*.json
+雪伴原始账本-*.json
+*-费用明细.csv

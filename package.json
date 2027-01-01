@@ -1,0 +1,13 @@
+{
+  "name": "snowshare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/sync-project-version.mjs",
+    "prestart": "npm run build",
+    "start": "python3 -m http.server 4173 --directory dist --bind 127.0.0.1",
+    "check": "node --check dist/app.js && node --check dist/ledger.js",
+    "check:versions": "node scripts/sync-project-version.mjs --check"
+  }
+}
