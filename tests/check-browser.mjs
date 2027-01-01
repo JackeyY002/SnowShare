@@ -17,7 +17,7 @@ const suite=['drafts','mobile','invite-entry','cloud-browser','flows','files',
   'invite-switch','concurrent-receipts','focus-receipt','rosters',
   'refund','refund-race','prior-refund','large-backup','capacity',
   'export-session','import-resume','find-cost','find-exact','find-copy',
-  'find-focus','find-self','find-day','late-transfer'];
+  'find-focus','find-self','find-day','late-transfer','paid-delete'];
 const engines=target==='both' ? ['chrome','webkit'] : [target];
 const failures=[];
 const folder=(BUILD_VERSION.sourceCommit || 'local')+'/browser-'+Date.now();
