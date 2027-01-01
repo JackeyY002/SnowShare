@@ -294,7 +294,9 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
         throw Object.assign(new Error('结果待核对。请保留本页，点下方按钮核对，勿另记一笔。'),{unknown:true});
       }
       intent.pending=null;
-      if (err.status!==409) throw err;
+      // A 412 also stops older clients. Here the original snapshot and
+      // verifyEditContext below can distinguish additions from stale deletes.
+      if (err.status!==409 && err.status!==412) throw err;
     }
     const {trip:remote,applied}=await snapshot(base.id,writeId);
     if (applied) { intent.reviewed=true; return remote; }

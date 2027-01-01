@@ -42,14 +42,28 @@ async function requestData(request,bookWrite) {
   } catch { return null; }
 }
 
-// A pre-upgrade editor automatically merges 409 responses. If all that
-// differs is one missing expense, a delete/undo pair can make the body
-// identical again. Do not let the old tab repeat that destructive action.
-function singleRemoval(current,draft) {
-  if (!Array.isArray(draft?.expenses) || draft.expenses.length+1!==current.expenses.length) return false;
-  const ids=new Set(draft.expenses.map(e=>e?.id));
-  const expenses=current.expenses.filter(e=>ids.has(e.id));
-  return same({...sharedData(current),expenses},sharedData(draft));
+// A pre-upgrade page auto-merges a 409. Reconstruct the size it saw from
+// the first later PUT, even when someone joined before that PUT. Other
+// revisions never change expenses. Keep counts, not removed data or IDs.
+const receiptWindow=128;
+function staleWrite(prior,revision,input) {
+  if (!Number.isSafeInteger(input.revision) || input.revision>=revision ||
+      !Array.isArray(input.trip?.expenses)) return stale();
+  const distance=revision-input.revision;
+  const next=Object.keys(prior.receipts || {}).find(r=>Number(r)>input.revision);
+  const count=next ? prior.expenseCounts?.[next] : prior.expenses.length;
+  if (distance>receiptWindow || count===undefined) {
+    return error(412,'旧页面已无法核对这些变化。请保留输入，先查看最新账目。');
+  }
+  if (input.trip.expenses.length<count) {
+    if (distance>=2) return error(422,'旅程已多次更新。请关闭后重新核对这笔记录，再决定是否删除。');
+    // Do not invite an old page to repeat a concurrent identical deletion
+    // if the original gets restored while the conflict response is in flight.
+    if (same(sharedData(prior),sharedData(input.trip))) {
+      return error(412,'这笔记录已有变化，请关闭后重新核对。');
+    }
+  }
+  return stale();
 }
 
 function verified(trip, id, me, old) {
@@ -202,11 +216,7 @@ export async function handleApi(request, db) {
     return reply({id,alreadySaved:true});
   }
   if (row.revision !== input.revision) {
-    if (method==='PUT' && Number.isSafeInteger(input.revision) && row.revision-input.revision>=2 &&
-        singleRemoval(prior,input.trip)) {
-      return error(422,'旅程已多次更新。请关闭后重新核对这笔记录，再决定是否删除。');
-    }
-    return stale();
+    return method==='PUT' ? staleWrite(prior,row.revision,input) : stale();
   }
   const rev = row.revision;
   if (method === 'DELETE') {
@@ -222,10 +232,12 @@ export async function handleApi(request, db) {
     const trip = verified(input.trip,id,row.me,prior);
     if (!trip || trip.currency !== prior.currency || !uuidPattern.test(input.writeId)) return invalidTrip();
     if (claimed.some(k=>!trip.members.some(m=>m.id===k))) return error(422,'已有账号认领的成员不能移除。');
-    const receipts = Object.fromEntries(Object.entries(prior.receipts || {}).filter(([r])=>Number(r)>rev+1-128));
+    const receipts = Object.fromEntries(Object.entries(prior.receipts || {}).filter(([r])=>Number(r)>rev+1-receiptWindow));
+    const expenseCounts=Object.fromEntries(Object.entries(prior.expenseCounts || {}).filter(([r])=>r in receipts));
     receipts[rev+1]=input.writeId;
+    expenseCounts[rev+1]=prior.expenses.length;
     const result = await query('UPDATE journeys SET body=?,revision=revision+1,modified=? WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM journey_access WHERE journey=? AND account=?)',
-      JSON.stringify({...trip,receipts}),now,id,rev,id,account).run();
+      JSON.stringify({...trip,receipts,expenseCounts}),now,id,rev,id,account).run();
     return changed(result) ? reply({id}) : stale();
   }
   if (method !== 'PATCH') return error(405,'不支持的操作。');
