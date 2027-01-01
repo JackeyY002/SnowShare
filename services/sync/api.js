@@ -42,6 +42,16 @@ async function requestData(request,bookWrite) {
   } catch { return null; }
 }
 
+// A pre-upgrade editor automatically merges 409 responses. If all that
+// differs is one missing expense, a delete/undo pair can make the body
+// identical again. Do not let the old tab repeat that destructive action.
+function singleRemoval(current,draft) {
+  if (!Array.isArray(draft?.expenses) || draft.expenses.length+1!==current.expenses.length) return false;
+  const ids=new Set(draft.expenses.map(e=>e?.id));
+  const expenses=current.expenses.filter(e=>ids.has(e.id));
+  return same({...sharedData(current),expenses},sharedData(draft));
+}
+
 function verified(trip, id, me, old) {
   try {
     const clean = sharedData(trip);
@@ -191,7 +201,13 @@ export async function handleApi(request, db) {
   if (method === 'PUT' && uuidPattern.test(input.writeId) && Object.values(prior.receipts || {}).includes(input.writeId)) {
     return reply({id,alreadySaved:true});
   }
-  if (row.revision !== input.revision) return stale();
+  if (row.revision !== input.revision) {
+    if (method==='PUT' && Number.isSafeInteger(input.revision) && row.revision-input.revision>=2 &&
+        singleRemoval(prior,input.trip)) {
+      return error(422,'旅程已多次更新。请关闭后重新核对这笔记录，再决定是否删除。');
+    }
+    return stale();
+  }
   const rev = row.revision;
   if (method === 'DELETE') {
     if (!owner) return missing();

@@ -135,3 +135,14 @@ test('同日或相邻日、同金额、同付款人且逐人份额相同的并�
   assert(mergeTrip(base,book(newRow('支出')),book(newRow('停车'),newRow('住宿'))).ambiguous);
   assert(!mergeTrip(base,book(newRow('停车')),book(newRow('高过路费'))).conflicts.length);
 });
+
+test('尾分轮换只放宽两张平分单，固定份额仍须逐人一致',()=>{
+  const {base}=installments(),origin=base.expenses[0];
+  const book=row=>({...base,expenses:[origin,row]});
+  const one={...origin,id:randomUUID(),amount:1801,shares:{p1:901,p2:900}};
+  const two={...one,id:randomUUID(),shares:{p2:901,p1:900}};
+  assert.equal(mergeTrip(base,book(one),book(two)).counterpart.id,two.id);
+  assert.deepEqual(mergeTrip(base,book(one),book({...two,mode:'custom'})).conflicts,[]);
+  assert.deepEqual(mergeTrip(base,book({...one,mode:'weights'}),book(two)).conflicts,[]);
+  assert.equal(mergeTrip(base,book(one),book({...two,mode:'custom',shares:one.shares})).counterpart.id,two.id);
+});

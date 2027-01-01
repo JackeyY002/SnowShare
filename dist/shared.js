@@ -94,8 +94,11 @@ export function mergeTrip(base, local, remote) {
   // A missing charge can be entered by hand just after midnight while a
   // second person restores yesterday's receipt. Ask only on a new collision.
   const expenseKey = (e,offset=0)=>JSON.stringify([e.kind || 'expense',e.refundOf,e.payer,Date.parse(e.date)/86400000+offset,e.amount,
-    Object.keys(e.shares).sort().map(id=>[id,e.shares[id]])]);
+    Object.keys(e.shares).sort()]);
   const repeatedExpenses = matches('expenses',expenseKey,[0,-1,1],(a,b)=>{
+    // Equal splits can allocate the same last cent to different people if a
+    // legacy roster was ordered differently. Other splits must match exactly.
+    if ((a.mode!=='equal' || b.mode!=='equal') && Object.keys(a.shares).some(id=>a.shares[id]!==b.shares[id])) return false;
     const first=nicknameKey(a.title),second=nicknameKey(b.title);
     const fallback=a.kind==='refund'?'退款':'支出';
     return first===second || !first || !second || first===fallback || second===fallback;

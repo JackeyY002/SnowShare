@@ -6,18 +6,21 @@ import {run,assert,url,click,action,device,register,modalClosed,expense,ready,bo
 import {allocate,demoState,total} from '../dist/ledger.js';
 import {seedBooks} from './seed-books.mjs';
 import {BUILD_VERSION} from '../dist/version.js';
-const before=BUILD_VERSION.version==='2.7.0';
+const before=BUILD_VERSION.version==='2.7.0',older=BUILD_VERSION.version==='2.7.1';
 const base=demoState().trips[0],members=base.members.slice(0,4).map((m,i)=>({...m,name:['安','博','晨','丁'][i]}));
 const row=(id,person)=>({...base.expenses[0],amount:1800,payer:'p1',id,date:'2026-12-31',
   title:'支出',shares:allocate(1800,['p1',person]),note:''});
-const expenses=[row('first','p2'),row('second','p3')];
+const purchases=[row('first','p2'),row('second','p3')];
 const remove=async p=>{
   await click(p,'[data-edit-expense=second]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
   await modalClosed(p);await ready(p);
 };
 const undo='#restore-expense';
 await run(async()=>{
-  for(const mode of ['after','stale','two','withdraw','switch','old-sync','large']){
+  const extra=['cent','cent-two','old-stale','classic-stale'];
+  for(const mode of older?extra:['after','stale','two','withdraw','switch','old-sync','large',...extra]){
+    const stale=mode.endsWith('stale'),odd=mode.startsWith('cent');
+    const expenses=odd?[purchases[0],{...purchases[1],amount:1801,shares:{p3:901,p1:900}}]:purchases;
     const user='ann-'+mode;
     const api=await seedBooks(user,1,{...base,members,expenses});
     const a=await device(user,390),b=await device('bo-'+mode,320);
@@ -25,7 +28,12 @@ await run(async()=>{
     const read=async()=>(await api('books/'+id)).trip;
     await click(a,'.journey');await action(a,'share');await click(a,'#start-share');
     const link=await a.inputValue('#invite-link');await close(a);
-    if(mode==='old-sync'){
+    if(mode==='classic-stale'){
+      for(const name of ['app','entry','ledger','sync','shared','storage','migration']){
+        const body=execFileSync('git',['show','05a2bbfcf85e80cf84ecf19a6f19e86cd8b3cc33:dist/'+name+'.js']);
+        await b.route('**/'+name+'.js',r=>r.fulfill({contentType:'text/javascript',body}));
+      }
+    }else if(mode==='old-sync'||mode==='old-stale'){
       const body=execFileSync('git',['show','db987bea882ef2f749d633738d9b9360eea90a30:dist/sync.js']);
       await b.route('**/sync.js',r=>r.fulfill({contentType:'text/javascript',body}));
     }
@@ -67,7 +75,7 @@ await run(async()=>{
       assert.deepEqual((await read()).expenses,[expenses[0]]);
     }else{
       let release,submitted,blocked;
-      if(mode==='stale'){
+      if(stale){
         const hold=new Promise(done=>release=done),started=new Promise(done=>submitted=done);
         await b.route('**/api/books/*',async r=>{
           if(r.request().method()!=='PUT')return r.fallback();
@@ -78,16 +86,16 @@ await run(async()=>{
       }
       await remove(a);await a.waitForSelector(undo);
       const gap=await read();assert.deepEqual(gap.expenses,[expenses[0]]);
-      if(mode!=='stale'){
-        await latest(b,id);await expense(b,'18','',0,[0,2]);
+      if(!stale){
+        await latest(b,id);await expense(b,odd?'18.01':'18','',0,[0,2]);
       }
       await click(a,undo);await a.waitForSelector(undo,{state:'hidden'});
       const restored=await read();assert.deepEqual(restored.expenses,expenses);
-      if(mode==='stale'){
+      if(stale){
         release();await blocked;await ready(b);
         const t=await read();
-        console.log('delayed delete after undo',total(t),t.expenses.map(r=>r.id));
-        if(before)assert.equal(total(t),1800);
+        console.log('delayed delete after undo',mode,total(t),t.expenses.map(r=>r.id));
+        if(before || older)assert.equal(total(t),1800);
         else {
           await b.waitForSelector('#form-error.visible');assert.match(await b.innerText('#form-error'),/核对/);
           assert.deepEqual(t.expenses,expenses);assert.equal(t.sync.revision,restored.sync.revision);
@@ -96,13 +104,16 @@ await run(async()=>{
         await click(b,'.save-expense');
         const asked=await b.isVisible('#compare-existing');
         console.log('next day re-entry after undo',mode,'asked',asked,'net cents',total(await read()));
-        if(before){assert(!asked);assert.equal(total(await read()),5400);}
+        if(before || older){assert(!asked);assert.equal(total(await read()),odd?5402:5400);}
         else {
           assert(asked);assert.match(await b.innerText('.compare-rows'),/2026-12-31[\s\S]*2027-01-01/);
-          await click(b,mode==='two'?'#compare-both':'#compare-existing');await modalClosed(b);
+          const twice=mode.endsWith('two');
+          if(odd)assert((await b.innerText('.compare-rows')).includes('尾分'));
+          await click(b,twice?'#compare-both':'#compare-existing');await modalClosed(b);
           const t=await read();assert.deepEqual(t.expenses.slice(0,2),expenses);
-          assert.equal(total(t),mode==='two'?5400:3600);
-          await net(b,mode==='two'?[2700,-900,-1800,0]:[1800,-900,-900,0]);
+          assert.equal(total(t),twice?(odd?5402:5400):(odd?3601:3600));
+          const c=-(twice?1800:900)-(odd?1:0);
+          await net(b,[900-c,-900,c,0]);
         }
       }
     }

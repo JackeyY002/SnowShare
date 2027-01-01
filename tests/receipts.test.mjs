@@ -322,3 +322,21 @@ for(const keep of [false,true])for(const mutation of ['older','another','same','
     }
   });
 }
+
+test('an old client cannot retry a delayed deletion across delete and undo, existing receipts still win',async t=>{
+  const {base,write,expense,payment}=await setup(t);
+  const path='books/'+base.id;
+  await write(s=>s.expenses.push(expense));
+  const opened=await readTrip(base.id),before=sharedData(opened);
+  const removal={trip:{...before,expenses:[]},revision:opened.sync.revision,writeId:uid()};
+  await request(path,'PUT',removal);
+  const gap=await readTrip(base.id);
+  await request(path,'PUT',{trip:before,revision:gap.sync.revision,writeId:uid()});
+  const reviewed=await request(path,'PUT',removal);
+  assert.equal(reviewed.alreadySaved,true);
+  await assert.rejects(request(path,'PUT',{...removal,writeId:uid()}),e=>e.status===422 && /核对/.test(e.message));
+  const stale={...removal,writeId:uid(),trip:{...before,transfers:[payment]}};
+  await assert.rejects(request(path,'PUT',stale),e=>e.status===409);
+  const latest=await readTrip(base.id);assert.deepEqual(sharedData(latest),before);
+  assert.equal(latest.sync.revision,opened.sync.revision+2);
+});
