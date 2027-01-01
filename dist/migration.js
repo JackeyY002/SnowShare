@@ -21,8 +21,8 @@ async function verifiedCopy(account, source, trip, me) {
   return stored;
 }
 
-export async function migrate(account, report, snapshot=legacySnapshot()) {
-  const {data,rooms,check,clear}=snapshot;
+// The UI checks its current page again before clearing the exact preview.
+export async function verifyMigration(account,report,{data,rooms,check}) {
   check();
   const copies=[];
   let unavailable=0;
@@ -44,19 +44,47 @@ export async function migrate(account, report, snapshot=legacySnapshot()) {
       copies.push({source:room,me,trip:{...latest,name:latest.name.slice(0,70)+'（旧共享版）'}});
     }
   }
+  const verified=[];
+  const changed=name=>new Error('「'+name+'」的云端副本已更改、删除或共享。本机旧账已保留，请先下载旧账备份再核对。');
   for (const [i,{source,trip,me}] of copies.entries()) {
     check();
     report(i+1,copies.length);
-    await verifiedCopy(account,source,trip,me);
+    try {
+      const stored=await verifiedCopy(account,source,trip,me);
+      verified.push({id:stored.id,revision:stored.sync.revision,name:trip.name});
+    } catch(err) {
+      if (err.status===404 || err.status===409 || err.copyChanged) throw changed(trip.name);
+      throw err;
+    }
   }
   if (unavailable) {
     throw new Error('已核对 '+copies.length+' 份副本，另有 '+unavailable+' 趟旧共享无法读取。请联系发起人。浏览器原件已保留。');
   }
-  // Never remove the source if a different account is now active.
+  // One directory snapshot covers even earlier copies and shared forks.
+  // Only this batch needs to be unchanged. Unrelated activity is fine.
   const current=await request('account');
   if (current.account!==account || !current.nickname) throw new Error('账号已变化，原件已保留。');
-  clear();
-  return copies.length;
+  if (verified.length) {
+    let versions;
+    try {
+      const {books}=await request('books');
+      versions=new Map(books.map(row=>[row.id,row.revision]));
+    } catch(err) {
+      if (err.status===401) throw err;
+      throw new Error('暂时无法核对全部副本。本机旧账已保留，请先下载旧账备份，联网后重试。');
+    }
+    for (const {id,revision,name} of verified) {
+      if (!Number.isSafeInteger(revision) || versions.get(id)!==revision) throw changed(name);
+    }
+  }
+  return verified.length;
+}
+
+// Previously loaded pages use this entry point.
+export async function migrate(account,report,snapshot=legacySnapshot()) {
+  const count=await verifyMigration(account,report,snapshot);
+  snapshot.clear();
+  return count;
 }
 
 // A retry of the same file on the same account resumes verified copies. Using

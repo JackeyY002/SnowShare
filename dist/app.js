@@ -6,7 +6,8 @@ import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.j
 import { nicknameKey, same } from './shared.js';
 import * as cloud from './sync.js';
 const {request,forgetAccount,readTrip,listTrips,directory,createTrip,saveTrip,changeTrip,invitePattern,verifySuggestion,restoreExpense}=cloud;
-import { migrate, restoreBackup } from './migration.js';
+import * as migration from './migration.js';
+const {restoreBackup}=migration;
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const paths = {
@@ -1454,7 +1455,11 @@ const actions={
   },
   'export-json':()=>work(exportJSON),
   'export-csv':()=>work(async()=>{ if (await currentForCopy(trip())) exportCSV(); }),
-  'export-raw':()=>download(`雪伴账本-旧版-${today()}.json`,exportBackup(legacySnapshot().data),'application/json'),
+  'export-raw':()=>{
+    const snapshot=intent.migration;
+    snapshot.check();
+    download(`雪伴账本-旧版-${today()}.json`,exportBackup(snapshot.data),'application/json');
+  },
   'import-json':()=>{$('#import-file').value='';$('#import-file').click();},
   'copy-settlement':()=>work(copySettlement),
   backup:backupModal,
@@ -1818,16 +1823,33 @@ function migrationModal() {
   const snapshot=legacySnapshot();
   const names=snapshot.data.trips.map(t=>'<li>'+esc(t.name)+' · '+t.members.length+' 人 · '+t.expenses.length+' 笔费用</li>').join('');
   openModal('迁移旧版账本','',`<p>请确认旧账属于你。会将它们作为私有旅程存到「<strong>${esc(profile.nickname)}</strong>」的账号中。</p><ul class="migration-list">${names}</ul>
-    <p>云端逐笔核对成功后，才会清除这台浏览器的旧账和对应邀请凭据。旧共享版本若有差异将分别保留。朋友需要新的邀请。</p>
+    <p>清理本机旧账和对应邀请凭据前，会再核对本次迁移的全部云端副本。旧共享版本若有差异将分别保留。朋友需要新的邀请。</p>
     <p class="hint">请先关闭其他旧版雪伴页面。若在公用设备上使用，请确认登录的是自己的账号。</p>
     <button class="text-button" data-action="export-raw">下载旧账备份</button><p id="migration-progress" role="status"></p>`,
     '<button class="button" data-action="close-modal">稍后</button><button class="button primary" id="migrate-now">迁移并清理旧副本</button>');
+  intent.migration=snapshot;
+  const progress=$('#migration-progress');
   $('#migrate-now').onclick=()=>work(async()=>{
-    const count=await migrate(profile.account,(i,n)=>$('#migration-progress').textContent='正在核对 '+i+' / '+n,snapshot);
-    hasOld=false;
-    closeModal();
-    render();
-    notify(count?'已迁移并核对 '+count+' 趟旅程':'旧版示例已清理');
+    const account=profile.account, start=pageChange;
+    function check() {
+      if (pageChange!==start || document.hidden || offline || profile?.account!==account ||
+          !progress.isConnected || !$('#modal').open) {
+        throw new Error('页面、账号或网络已变化。本机旧账已保留，请先下载旧账备份再核对。');
+      }
+      snapshot.check();
+    }
+    if (!migration.verifyMigration) throw new Error('本机旧账已保留。请刷新页面后再迁移。');
+    try {
+      const count=await migration.verifyMigration(account,(i,n)=>{
+        progress.textContent='正在核对 '+i+' / '+n;
+      },{...snapshot,check});
+      check();
+      snapshot.clear();
+      hasOld=false;
+      closeModal();
+      render();
+      notify(count?'已迁移并核对 '+count+' 趟旅程':'旧版示例已清理');
+    } finally {progress.textContent='';}
   });
 }
 
