@@ -884,8 +884,32 @@ async function exportJSON() {
   const trips=await completeList();
   if (!trips.length) throw new Error('当前账号没有可导出的旅程。');
   const active=trips.some(t=>t.id===state.active)?state.active:trips.at(-1).id;
-  download(`雪伴账本-${today()}.json`,exportBackup({version:1,trips,active}),'application/json;charset=utf-8');
+  const files=exportBackup({version:1,trips,active},{allowParts:true});
+  if (Array.isArray(files) && files.length>1) {
+    return offerBackupParts(files,trips.map(t=>({id:t.id,revision:t.sync.revision})));
+  }
+  download(`雪伴账本-${today()}.json`,typeof files==='string'?files:files[0].json,'application/json;charset=utf-8');
   notify('已备份 '+trips.length+' 趟旅程，请妥善保存');
+}
+
+function offerBackupParts(files,snapshot) {
+  const date=today();
+  openModal('分份下载备份',snapshot.length+' 趟旅程 · '+files.length+' 份 JSON',
+    `<p>全部账目超过单个文件上限。请逐份下载并妥善保存，每趟旅程都在同一份里。</p>
+    <div class="backup-options">${files.map((file,i)=>`<button class="backup-option" data-backup-part="${i}">下载第 ${i+1} 份 · ${file.count} 趟</button>`).join('')}</div>
+    <p class="hint">恢复时分别导入这些文件即可。不会覆盖其他旅程。</p>`);
+  for (const button of document.querySelectorAll('[data-backup-part]')) button.onclick=()=>work(async()=>{
+    if (offline) throw new Error('请联网核对旅程后再备份。');
+    const {books}=await request('books');
+    if (!button.isConnected) return;
+    if (books.length!==snapshot.length || books.some(({id,revision},i)=>id!==snapshot[i].id || revision!==snapshot[i].revision)) {
+      backupModal();
+      throw new Error('旅程或访问权有变化，请重新下载全部备份。');
+    }
+    const i=Number(button.dataset.backupPart);
+    download(`雪伴账本-${date}-${i+1}of${files.length}.json`,files[i].json,'application/json;charset=utf-8');
+    button.textContent='重新下载第 '+(i+1)+' 份 · '+files[i].count+' 趟';
+  });
 }
 function exportCSV() {
   const t=trip();
