@@ -28,7 +28,12 @@ await run(async()=>{
     assert.match(await p.innerText('#same-people'),/8 人/);
     for(const i of B){await p.locator('.participant').nth(i).click();taps++;}
   }else{
+    const pos=()=>p.locator('#more-people').evaluate(el=>Math.round(el.getBoundingClientRect().top));
+    const top=await pos();
     await open(p);taps++;
+    console.log('dropdown moved px',Math.abs((await pos())-top));
+    if(BUILD_VERSION.version!=='2.4.0')assert(Math.abs((await pos())-top)<=2);
+    assert(await p.locator('.save-expense').isDisabled());
     const options=p.locator('[data-use-roster]');assert.equal(await options.count(),3);
     const text=await options.allInnerTexts();
     assert.match(text[0],/第一晚/);assert.match(text[0],/未参与/);
@@ -36,6 +41,7 @@ await run(async()=>{
     assert.match(text[2],/雪松/);assert(!text[2].includes('小满'));
     assert.deepEqual(await selected(p),all);await fit(p);await shot(p,'all-lists');
     await options.nth(2).click();taps++;
+    assert(await p.locator('.save-expense').isEnabled());
   }
   assert.deepEqual(await selected(p),A);await fit(p);await shot(p,'selected-car');
   assert.equal(await p.inputValue('#expense-amount'),'73.01');
