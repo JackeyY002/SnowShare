@@ -20,6 +20,21 @@ export function balanceChange(members,original,updated,money) {
   return '本笔引起的余额变化 · '+lines.join(' · ');
 }
 
+// A car, another car and a room can alternate. This is just a view of the
+// existing receipts. Never copy a payer, price or fixed shares into a new one.
+export function recentRosters(t) {
+  const choices=[];
+  for (let i=t.expenses.length-1;i>=0 && choices.length<3;i--) {
+    const row=t.expenses[i];
+    if (row.mode!=='equal' || row.kind==='refund') continue;
+    const ids=new Set(Object.keys(row.shares));
+    if (ids.size<2 || ids.size>=t.members.length ||
+        choices.some(c=>c.ids.size===ids.size && [...ids].every(id=>c.ids.has(id)))) continue;
+    if (t.members.filter(m=>ids.has(m.id)).length===ids.size) choices.push({ids,title:row.title});
+  }
+  return choices;
+}
+
 export function openEntry({t, existing, openModal, esc, avatar, money, today, onSave}) {
   const id = existing?.id || uid();
   const refund = existing?.kind === 'refund';
@@ -34,15 +49,14 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const options = t.members.map(m =>
     `<option value="${m.id}" ${m.id === payer ? 'selected' : ''}>${label(m)}</option>`).join('');
   const people = t.members.filter(m => !fixed || selected.has(m.id));
-  // A shared receipt may have come in between two expenses for the same car.
-  const prior = !existing && t.expenses.findLast(e=>{
-    const ids=Object.keys(e.shares);
-    return e.mode==='equal' && e.kind!=='refund' && ids.length<people.length
-      && ids.length>1 && ids.every(id=>people.some(m=>m.id===id));
-  });
-  const previous = prior && people.filter(m=>Object.hasOwn(prior.shares, m.id)).map(m=>m.id);
-  const reuse = previous && previous.length && previous.length < people.length;
-  const previousName = reuse && prior.title!=='支出' ? prior.title : '最近名单';
+  const rosters=existing?[]:recentRosters(t);
+  const [prior]=rosters, more=rosters.length>1;
+  const previousName=prior?.title && prior.title!=='支出'?prior.title:'最近名单';
+  function rosterText(ids,forChoice=false) {
+    const include=ids.size<=people.length/2;
+    const names=people.filter(m=>ids.has(m.id)===include).map(m=>!forChoice && m.id===t.me?'我':m.name);
+    return (include?'参与':'未参与')+' · '+names.join('、');
+  }
   openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', '', `
     <form id="expense-form">
       <div class="amount-box">
@@ -59,7 +73,10 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       </div>
       <div class="people-heading">
         <span>${fixed ? '原分摊' : '分给谁'} <span id="split-count"></span></span>
-        ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单，共 ${previous.length} 人">沿用<span class="reuse-title">${esc(previousName)} ·</span><span>${previous.length} 人</span></button>` : ''}
+        ${prior ? `<div class="reuse-roster">
+          <button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单，共 ${prior.ids.size} 人">沿用${more?'':'<span class="reuse-title">'+esc(previousName)+' ·</span>'}<span>${prior.ids.size} 人</span></button>
+          ${more?'<button type="button" class="text-button" id="more-people" aria-label="查看最近名单" aria-controls="recent-rosters" aria-expanded="false"></button>':''}
+        </div>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
       <div id="split-preview" role="status" aria-atomic="true" hidden></div>
@@ -67,6 +84,12 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
       ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
       <div class="participants">
+        ${more?`<div id="recent-rosters" hidden role="group" aria-label="选择最近名单">
+          ${rosters.map(({ids,title},i)=>`<button type="button" data-use-roster="${i}">
+            <strong>${title && title!=='支出'?esc(title):'支出'} · ${ids.size} 人</strong>
+            <span>${esc(rosterText(ids,true))}</span>
+          </button>`).join('')}
+        </div>`:''}
         ${people.map(m=>`<label class="participant">
           <input type="checkbox" name="participant" value="${m.id}" ${selected.has(m.id)?'checked':''} ${fixed?'disabled':''}>
           ${avatar(m.id)}<span class="person-name">${label(m)}</span><span class="share-value"></span>
@@ -117,10 +140,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       toggle.textContent=all?'清空':'全选';
       toggle.setAttribute('aria-label',all?'清空参与名单':'全选参与人');
       // Show whichever list is shorter. The original checklist stays in order.
-      const included=selected.size<=people.length/2;
-      const visible=people.filter(m=>selected.has(m.id)===included);
-      const summary=all?'':!selected.size?'请至少选一人分摊':
-        (included?'参与':'未参与')+' · '+visible.map(m=>m.id===t.me?'我':m.name).join('、');
+      const summary=all?'':!selected.size?'请至少选一人分摊':rosterText(selected);
       if (summary!==previewNames.textContent) {
         previewNames.textContent=summary;
         previewNames.hidden=!summary;
@@ -145,7 +165,32 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
     form.dispatchEvent(new Event('input',{bubbles:true}));
     preview();
   }
-  if (reuse) $('#same-people').onclick=()=>selectPeople(new Set(previous));
+  if (prior) $('#same-people').onclick=()=>selectPeople(prior.ids);
+  if (more) {
+    const button=$('#more-people'), list=$('#recent-rosters');
+    const show=open=>{
+      list.hidden=!open;
+      button.setAttribute('aria-expanded',String(open));
+      button.setAttribute('aria-label',open?'收起最近名单':'查看最近名单');
+      $('.save-expense').disabled=open;
+      $('.participants').scrollTop=0;
+      if (open) list.querySelector('button').focus();
+    };
+    button.onclick=()=>show(list.hidden);
+    for (const option of list.querySelectorAll('button')) option.onclick=()=>{
+      selectPeople(rosters[Number(option.dataset.useRoster)].ids);
+      button.focus();
+      previewNames.scrollIntoView({block:'nearest'});
+    };
+    form.addEventListener('input',()=>{if (!list.hidden)show(false);});
+    form.addEventListener('keydown',event=>{
+      if (event.key==='Escape' && !list.hidden) {
+        event.preventDefault();
+        show(false);
+        button.focus();
+      }
+    });
+  }
   if (toggle) toggle.onclick=()=>selectPeople(new Set(selected.size===people.length?[]:people.map(m=>m.id)));
   for (const box of checkboxes) {
     box.onchange=()=>{
