@@ -30,6 +30,7 @@ await run(async()=>{
   if(!before) assert.equal(await rival.innerText('button.matched'),'Alex');
   await click(taker,'[data-join]');await taker.waitForSelector('#expenses-region');
   await click(rival,'[data-join]');await rival.waitForSelector('#form-error.visible');
+  if(!before)assert.match(await rival.innerText('#form-error'),/不可选.*发起人/);
   assert.equal(await rival.locator('[data-join]').count(),2);
   assert.equal(await rival.locator('[data-join]').filter({hasText:'Alex'}).count(),0);
   await close(rival);
