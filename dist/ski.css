@@ -325,14 +325,17 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
 .member-row .person-name,.modal-head h2,.modal-head p,.modal-body .hint,.modal-body p,.modal-body .text-button {overflow-wrap:anywhere}
 .identity+.hint {margin-top:8px}
 
-.modal-head h2 {max-height:22dvh;overflow:auto}
+.modal-head h2 {line-height:1.28;max-height:2.56em;overflow:auto}
 .modal-foot {flex-wrap:wrap}
 .modal-foot>.button,.modal-foot>.delete-button {max-width:100%;min-height:46px}
 .modal-foot .logout {display:inline-flex;align-items:center}
 .change-impact:focus-visible,summary:focus-visible,a.text-button:focus-visible {outline:3px solid #174ebd;outline-offset:2px}
 .modal-body :is(select,input:not([type=checkbox])) {min-height:44px}
 @media(max-height:510px) {
-  .modal-head p {max-height:12dvh}
+  .modal-head p {line-height:1.4;max-height:1.4em}
+  .modal-head h2 {font-size:1.0625rem}
+  .modal-foot:has([data-action=backup]) {gap:6px}
+  .modal-foot:has([data-action=backup]) .button {padding-inline:6px}
   .modal-foot {max-height:34dvh;overflow:auto}
   .modal-body {scroll-padding-block:8px}
 }

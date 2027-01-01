@@ -562,7 +562,7 @@ function manageMembers() {
   openModal('成员','',`<div class="payer-row identity"><label for="my-identity">我是谁</label><select id="my-identity">
     ${t.members.filter(m=>m.id===t.me||!t.sync.claimed.includes(m.id)).map(m=>`<option value="${m.id}" ${m.id===t.me?'selected':''}>${esc(m.name)}</option>`).join('')}
     </select></div>
-    <p class="hint">选错了？在「我是谁」切换到空闲名字。改名只会修改账本上的称呼。</p>
+    <p class="hint">选错人就在这里切换。改名只改称呼。</p>
     <form id="add-member-form" class="add-member">
       <input id="member-name" name="name" aria-label="新成员名字" maxlength="24" placeholder="新成员名字" required>
       <button class="button" type="submit">添加</button></form>
@@ -575,12 +575,12 @@ function manageMembers() {
 function confirmBinding(member,action) {
   const t=trip(), who=esc(person(member).name), was=esc(person(t.me).name);
   const revoke=action==='revoke';
-  const title=revoke?'收回此人的访问？':'改回自己的名字？';
+  const title=revoke?'收回访问？':'切换身份？';
   const detail=revoke
     ? `<p>当前认领「<strong>${who}</strong>」的账号将退出这趟旅程。名字和账目保留，其他人继续记账。</p>
        <p class="hint">原邀请会失效。需要加入的人请用新邀请，刚退出的人拿到新邀请也能再加入。</p>`
-    : `<p>你将从「${was}」换到「<strong>${who}</strong>」，以后默认以这个名字记账。</p>
-       <p class="hint">之前的付款人、分摊和转账不会变。记错了哪一笔，请单独更正。</p>`;
+    : `<p>${was} → <strong>${who}</strong>，旧账不变。</p>
+       <p class="hint">以后默认以新名字记账。旧账的付款人、分摊和转账请逐笔核对。</p>`;
   openModal(title,esc(t.name),detail,
     `<button class="button" data-action="manage-members">取消</button>
      <button id="confirm-binding" class="button primary${revoke?' destructive':''}">${revoke?'收回访问':'确认切换'}</button>`);
@@ -891,6 +891,9 @@ const actions={
 document.addEventListener('click',event=>{
   const el=event.target.closest('[data-action],[data-identity],[data-bill],[data-page],[data-trip],[data-edit-expense],[data-settle],[data-undo-transfer],[data-delete-expense],[data-remove-member],[data-revoke],[data-rename-member]');
   if(!el || el.disabled || saving) return;
+  // Pointer activation does not focus buttons in every browser. Remember the
+  // actual launcher so the dialog can return keyboard focus when it closes.
+  if (!$('#modal').open && el.matches('#app button')) el.focus({preventScroll:true});
   event.preventDefault();
   try {
     if(el.dataset.action) actions[el.dataset.action]?.();
@@ -1112,7 +1115,7 @@ async function deleteAccount() {
         ${teammates.length?`<small>${esc(teammates.join('、'))}</small>`:''}
         <small class="exit-path">${exitPath(t)}</small></span>${icon('chevron')}</button>`;
     }).reverse().join('');
-    openModal('注销前处理旅程','',`<p>还有 ${trips.length} 趟旅程。请先备份需要的账目，再逐趟打开核对。</p>
+    openModal('处理旅程','',`<p>还有 ${trips.length} 趟旅程。请先备份需要的账目，再逐趟打开核对。</p>
       <p class="hint">退出朋友的旅程会保留你的历史分摊。删除自己创建的旅程会移除整本账，无法恢复。</p>${rows}`,
       '<button class="button" data-action="backup">备份数据</button><button class="button primary" data-action="close-modal">稍后处理</button>');
     for(const row of document.querySelectorAll('[data-review]'))row.onclick=()=>work(async()=>{
