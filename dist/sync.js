@@ -226,7 +226,7 @@ async function reviewExisting(base,intent) {
 
 function requireMissingReceipt(applied,trip,base) {
   if (applied!==false || trip.sync.revision-base.sync.revision>=128) {
-    throw new Error('已无法核对上次回执。请关闭窗口查看最新记录，未重新提交。');
+    throw Object.assign(new Error('已无法核对上次回执，未重新提交。请先查看最新账目。'),{receiptExpired:true});
   }
 }
 
