@@ -1294,6 +1294,16 @@ async function importJSON(file) {
   });
 }
 
+// Forwarded copies can arrive out of order. Only the checked revision of
+// the same trip orders them, even if the senders' clocks disagree.
+function statementText(t,[title,...lines]) {
+  const revision=t.sync?.revision;
+  if (!Number.isSafeInteger(revision) || revision<1) throw new Error('无法核对账本版本，请刷新后再复制。');
+  const time=new Date().toISOString().slice(0,16).replace('T',' ');
+  return [title+' · 账本第 '+revision+' 版',...lines,
+    '截至 '+time+' UTC · 同一账本，版号越大越新'].join('\n');
+}
+
 function personalBill(id) {
   const t=trip(), m=person(id), info=balances(t)[id];
   if(!m) return;
@@ -1356,7 +1366,7 @@ function personalBill(id) {
     '<button class="button" data-action="close-modal">完成</button><button id="copy-bill" class="button primary">复制个人账单</button>');
   $('#copy-bill').onclick=()=>work(async()=>{
     if (!await currentForCopy(t)) return;
-    const text=[...statement,'','截至 '+new Date().toLocaleString('zh-CN')].join('\n');
+    const text=statementText(t,[...statement,'']);
     try {await navigator.clipboard.writeText(text);if(profile && $('#copy-bill'))$('#copy-bill').textContent='已复制';}
     catch {await manualCopy(t,text,true);}
   });
@@ -1419,8 +1429,13 @@ async function copySettlement() {
   const t=trip();
   if (!await currentForCopy(t)) return;
   const plan=settlementPlan(t);
-  const lines=[...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),`【雪伴 · ${t.name}】`, `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：', ...(plan.length?plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`):['所有人的账已结清。']), '', '请实际转账后在账本里记录，以上方案会随新费用更新。','截至 '+new Date().toLocaleString('zh-CN')];
-  const text=lines.join('\n');
+  const text=statementText(t,[
+    `【雪伴 · ${t.name}】`,
+    ...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),
+    `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：',
+    ...(plan.length?plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`):['所有人的账已结清。']),
+    '', '请实际转账后在账本里记录，以上方案会随新费用更新。'
+  ]);
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
   catch {await manualCopy(t,text,false);}
 }

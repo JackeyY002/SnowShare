@@ -111,7 +111,7 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 - 创建满额重试和邀约中途换号。见 create-receipt、create-overlap、invite-switch。
 - 12 人换车与退款。见 rosters、refund、refund-race、prior-refund。
 - 备份容量和会话边界。见 large-backup、capacity、export-session、import-resume。还原时只使用刚下载的合成文件。
-- 从个人清单回查、查找正确原单及键盘定位。见 friend-copy、find-cost、find-exact、find-copy、find-focus、find-self。
+- 从个人清单回查、查找正确原单及键盘定位。见 friend-copy、statement-order、find-cost、find-exact、find-copy、find-focus、find-self。
 
 独立计时 `node tests/find-speed.mjs` 在 32、100、950 笔下各派发 30 次输入事件，统计事件处理和下一对渲染帧的用时，不等同于真实用户 INP。长测 `node tests/long-review.mjs 120` 涵盖两张真实同额票的回执丢失、多端更改、成员权利变化与两轮结算，运行前将脚本与构建一并隔离。
 
@@ -170,3 +170,5 @@ Tahoe 金额核验后，tahoe-recovery.mjs 在两份独立内存库中复核结�
 `create-feedback.mjs` 已创建但回包丢失时，删名单、添加或改字后保留待核对提醒，原名单只提交一次。昵称空白仍需提示，空输入时移除冲突名字清掉过时的重名提示。
 
 `migration-window.mjs` 同一模拟账号两边并行，只给一个浏览器写入虚构的两趟旧源及旧邀请。等待第二份时另端删、改、共享第一份，或新增无关旅程。旧共享有单独分叉、末次读取失败、原件更换、换号、前后台变更及断网均分别验证，核对本机原文、邀请与导出、云端副本及重试结果。
+
+`node tests/statement-order.mjs` 使用独立的丹佛和太浩湖时区，跨年先复制待付 30，再记 20 还款后复制 10。验证个人与全团文字顺序、同一旅程版本、剪贴板拒绝的手动副本、错钟一年后重发、无额外写入及个人信息范围。两个引擎分别运行，时钟由浏览器模拟。
