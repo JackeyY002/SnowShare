@@ -394,7 +394,26 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
              ${data.expenses.length?'<small>你加入前的支出不会自动分给你。</small>':''}
            </form>`:'<small>旅程已满 50 人，无法新增成员。</small>'}
          <small class="join-note">点自己的名字加入。请保管好链接，持链接的人可以查看和编辑这趟旅程。</small>`);
-      for (const m of data.members) act(`[data-join="${m.id}"]`,()=>accept(remote,m.id));
+      // Never accept a stale name button if someone edited the roster, or if the
+      // host disabled this link while the guest was choosing a name.
+      const picker=dialog.querySelector('#join-people');
+      const controls=dialog.querySelectorAll('#join-people button,#join-other,#join-name,#join-submit');
+      for (const m of data.members) act(`[data-join="${m.id}"]`,async()=>{
+        for (const el of controls) el.disabled=true;
+        try {
+          const fresh=await readRoom();
+          if (!valid(picker)) return;
+          const members=(fresh.trip || lookup()?.sync.base).members;
+          if (!members.some(row=>row.id===m.id && row.name===m.name)) {
+            pick(fresh);
+            formError('名单刚刚更新了，请重新选自己的名字。');
+            return;
+          }
+          accept(fresh,m.id);
+        } finally {
+          for (const el of controls) el.disabled=false;
+        }
+      });
       const form=dialog.querySelector('#join-form');
       if (!form) return;
       const input=form.querySelector('#join-name');
@@ -414,7 +433,6 @@ export function setupSharing({ current, all, commit, openModal, closeModal, esc,
         if (!name) return formError('请填写你的昵称。');
         if (data.members.some(sameName)) return formError('名单里已有这个昵称。请点上面的名字，或换个昵称。');
         saving=true;
-        const controls=dialog.querySelectorAll('#join-people button,#join-name,#join-submit');
         for (const el of controls) el.disabled=true;
         try {
           // Only append to the latest roster. Retry on a racing edit, never
