@@ -23,11 +23,15 @@ export async function readBackup(file) {
   } catch {
     throw new Error('无法读取文件，请选择有效的 JSON 备份。');
   }
-  return validateState(parsed);
+  validateState(parsed);
+  // Older exports may have included opaque attachment markers. They grant
+  // no access in a different journey and must not produce broken previews.
+  for (const t of parsed.trips) for (const row of t.expenses) delete row.photo;
+  return parsed;
 }
 
 function offlineCopy(t) {
-  return {id:t.id,me:t.me,...sharedData(t)};
+  return {id:t.id,me:t.me,...sharedData(t),expenses:t.expenses.map(({photo,...entry})=>entry)};
 }
 
 export function exportBackup(state,{allowParts=false}={}) {

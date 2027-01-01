@@ -9,6 +9,13 @@ export const CATEGORIES = {
 export const CURRENCIES = { CNY: '人民币 CNY', USD: '美元 USD', CAD: '加元 CAD', EUR: '欧元 EUR' };
 export const MAX_AMOUNT = 100_000_000;
 export const MAX_TRIP_BYTES = 512 * 1024;
+export const MAX_PHOTO_BYTES = 1536 * 1024;
+// Old ledgers used 支出 as a placeholder. Keep it readable, never synthesize it.
+export function hasDescription(title) {
+  if (typeof title!=='string' || title.length>80 || /[\x00-\x1f\x7f]/.test(title)) return false;
+  const visible=title.normalize('NFKC').replace(/[\s\p{Cf}\p{M}]/gu,'');
+  return !!visible && visible!=='支出';
+}
 export const uid = () => globalThis.crypto.randomUUID();
 export function toCents(value, limit = MAX_AMOUNT) {
   // Some mobile decimal keyboards only offer a comma. Reject grouping separators.
@@ -157,6 +164,7 @@ export function validateState(data) {
     if (!Array.isArray(t.expenses) || t.expenses.length > 10000 || !uniqueIDs(t.expenses) || !Array.isArray(t.transfers) || t.transfers.length > 10000 || !uniqueIDs(t.transfers)) fail();
     for (const e of t.expenses) {
       if (!str(e.title) || !validDate(e.date) || typeof e.category !== 'string' || !Object.hasOwn(CATEGORIES, e.category) || !ids.has(e.payer) || !centsOK(e.amount) || typeof e.mode !== 'string' || !Object.hasOwn(splitNames, e.mode) || typeof e.note !== 'string' || e.note.length > 500) fail();
+      if (e.photo!==undefined && (typeof e.photo!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(e.photo))) fail();
       if (e.kind !== undefined && !['expense','refund'].includes(e.kind)) fail();
       if (e.mode === 'weights' && (!e.values || typeof e.values !== 'object' || Array.isArray(e.values) ||
         Object.values(e.values).some(value=>!['string','number'].includes(typeof value)))) fail();

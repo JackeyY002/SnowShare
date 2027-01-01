@@ -1,9 +1,9 @@
 import { handleApi } from './api.js';
 
-export async function respond(request, db, assets) {
+export async function respond(request, db, assets, bucket) {
   const path = new URL(request.url).pathname;
   try {
-    if (path.startsWith('/api/')) return await handleApi(request, db);
+    if (path.startsWith('/api/')) return await handleApi(request, db, bucket);
     if (!['HEAD', 'GET'].includes(request.method)) return new Response(null, { status: 405 });
     const asset = assets[path === '/' ? '/index.html' : path];
     if (!asset) return new Response('Not found', { status: 404 });

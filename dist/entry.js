@@ -1,4 +1,5 @@
 import * as ledger from './ledger.js';
+import { attachExtras, extrasMarkup } from './photo.js';
 const {allocate, balances, toCents, uid, refundShares}=ledger;
 
 const $ = selector => document.querySelector(selector);
@@ -36,7 +37,7 @@ export function recentRosters(t) {
   return choices;
 }
 
-export function openEntry({t, existing, openModal, esc, avatar, money, receiptName, today, onSave, onRefund}) {
+export function openEntry({t, existing, openModal, esc, avatar, money, receiptName, today, onSave, onRefund, readPhoto}) {
   const id = existing?.id || uid();
   const refund = existing?.kind === 'refund';
   // A previous itemized or unequal bill must keep its amounts when editing its name or payer.
@@ -61,15 +62,19 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
     return (include?'参与':'未参与')+' · '+names.join('、');
   }
   openModal(existing ? (refund ? '编辑退款' : '编辑支出') : '记一笔', existing?.date || '', `
-    <form id="expense-form">
+    <form id="expense-form" novalidate>
       <div class="amount-box">
         <label for="expense-amount">${esc(symbol)}</label>
-        <input id="expense-amount" inputmode="decimal" enterkeyhint="done" aria-label="金额（${t.currency}）"
+        <input id="expense-amount" inputmode="decimal" enterkeyhint="next" aria-label="金额（${t.currency}）"
           maxlength="16" autocomplete="off" placeholder="0.00" ${fixed?'readonly':''}
           value="${existing ? (existing.amount / 100).toFixed(2) : ''}">
       </div>
-      <input id="expense-title" class="description" aria-label="支出名称（选填）" maxlength="80"
-        value="${esc(existing?.title || '')}" placeholder="写点什么（选填）" autocomplete="off">
+      <input id="expense-title" class="description" aria-label="简短描述（必填）" maxlength="80" required enterkeyhint="done"
+        value="${esc(existing?.title || '')}" placeholder="简短描述（必填）" autocomplete="off">
+      ${existing?'':`<div class="quick-titles" aria-label="常用描述" role="group">
+        ${['停车','加油','住宿','吃饭'].map(s=>'<button type="button">'+s+'</button>').join('')}
+      </div>`}
+      ${extrasMarkup}
       <div class="payer-row">
         <label for="expense-payer">${refund ? '谁收的' : '谁付的'}</label>
         <select id="expense-payer">${options}</select>
@@ -99,7 +104,6 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
           ${avatar(m.id)}<span class="person-name">${label(m)}</span><span class="share-value"></span>
         </label>`).join('')}
       </div>
-      ${existing?.note?`<p class="hint old-note">${esc(existing.note)}</p>`:''}
     </form>`,
     `${existing ? `<button class="delete-button" data-delete-expense="${id}">删除</button>` : ''}
      ${canRefund?'<button id="record-refund" class="text-button" type="button">记退款</button>':''}
@@ -108,6 +112,22 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
 
   const form = $('#expense-form');
   const input = $('#expense-amount');
+  const extras=attachExtras(form,existing,readPhoto);
+  const description=$('#expense-title');
+  input.addEventListener('keydown',event=>{
+    if (event.key==='Enter' && !event.isComposing && event.keyCode!==229) {
+      event.preventDefault();
+      description.focus();
+    }
+  });
+  description.oninput=()=>{
+    description.removeAttribute('aria-invalid');
+    $('#form-error').classList.remove('visible');
+  };
+  for (const word of form.querySelectorAll('.quick-titles button')) word.onclick=()=>{
+    description.value=word.textContent;
+    description.dispatchEvent(new Event('input',{bubbles:true}));
+  };
   const checkboxes = [...form.querySelectorAll('input[name="participant"]')];
   const toggle = $('#toggle-all');
   const previewNames=$('#split-preview');
@@ -230,33 +250,40 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
   preview();
   if (!fixed) input.focus({preventScroll:true});
   return {
+    hidePhoto:extras.hide,
     save() {
-      const title = $('#expense-title').value.trim() || (refund ? '退款' : '支出');
-      const payer = $('#expense-payer').value;
-      if (fixed) return onSave({...existing, title, payer});
       if (!input.value.trim()) {
         input.focus();
         throw new Error('请填金额。');
       }
-      const shares = calculate();
-      return onSave({
-        ...(existing || {id, category:'other', date:today(), note:'', mode:'equal', values:{}}),
-        title, payer, amount:amount(), shares,
-      });
+      const shares=calculate();
+      const title=description.value.trim();
+      const legacy=existing && existing.title.trim()===title && !ledger.hasDescription?.(existing.title);
+      if (!legacy && !ledger.hasDescription?.(title)) {
+        description.setAttribute('aria-invalid','true');
+        requestAnimationFrame(()=>{ if (description.isConnected) description.focus(); });
+        throw new Error(ledger.hasDescription?'请填写简短描述，例如停车或住宿。':'请刷新页面后再记账。');
+      }
+      const row={
+        ...(existing || {id,category:'other',date:today(),mode:'equal',values:{}}),
+        title:legacy?existing.title:title,payer:payerSelect.value,
+        amount:fixed?existing.amount:amount(),shares,
+      };
+      return onSave(row,null,extras.collect(row));
     }
   };
 }
 
 // Only reached from a saved purchase or its linked credit. A refund is not a
 // settlement. The person who received the cash may be outside the original split.
-export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave,refundCorrection}) {
+export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave,refundCorrection,readPhoto}) {
   if (!source || source.kind==='refund' || !refundShares) throw new Error('请刷新旅程后从原支出记退款。');
   const id=existing?.id || uid(), full=source.mode!=='equal';
   const previous=t.expenses.filter(e=>e.refundOf===source.id && e.id!==id).reduce((n,e)=>n+e.amount,0);
   const left=source.amount-previous;
   const amount=existing?.amount || (full?left:0);
   const beneficiaries=t.members.filter(m=>Object.hasOwn(source.shares,m.id));
-  const title=source.title==='支出'?'退款':source.title;
+  const title=source.title==='支出'?'原单退款':source.title;
   const label=m=>esc(m.name)+(m.id===t.me?'（我）':'');
   const date=existing?'退款 '+existing.date+' · ':'';
   openModal(existing?'修改退款':'记商家退款',date+'原单 '+source.date+' · '+esc(source.title)+' · 原付 '+money(source.amount),
@@ -272,6 +299,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
           ${t.members.map(m=>`<option value="${m.id}" ${existing?.payer===m.id?'selected':''}>${label(m)}</option>`).join('')}
         </select>
       </div>
+      ${extrasMarkup}
       <small id="rounding-change" role="status" hidden></small>
       <div class="people-heading">按原单抵扣 · ${beneficiaries.length} 人</div>
       <div class="participants">
@@ -281,6 +309,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
     `${existing?`<button class="delete-button" data-delete-expense="${id}">删除</button>`:''}
      <button class="button primary save-expense" type="submit" form="expense-form">保存退款</button>`);
   const input=$('#expense-amount'), receiver=$('#expense-payer');
+  const extras=attachExtras($('#expense-form'),existing,readPhoto);
   const portions=[...document.querySelectorAll('.credit-share .share-value')];
   const split=cents=>existing?.amount===cents?existing.shares:refundShares(t,source,cents,id);
   const correctionFor=(cents,shares)=>existing && existing.amount!==cents && previous
@@ -312,14 +341,15 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   };
   showReceiver();
   preview();(full?receiver:input).focus({preventScroll:true});
-  return {save(){
+  return {hidePhoto:extras.hide,save(){
     const cents=toCents(input.value), shares=split(cents);
     if (previous && existing && cents!==existing.amount && !refundCorrection)
       throw new Error('页面刚更新，请刷新旅程后核对原单，再修改退款。');
     if (!receiver.value) { receiver.focus(); throw new Error('请选择实际收到商家退款的人。'); }
-    return onSave({
+    const row={
       ...(existing || {id,kind:'refund',refundOf:source.id,category:'other',date:today(),mode:'custom',note:'',title}),
       payer:receiver.value,amount:cents,shares,
-    },correctionFor(cents,shares));
+    };
+    return onSave(row,correctionFor(cents,shares),extras.collect(row));
   }};
 }

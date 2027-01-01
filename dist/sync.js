@@ -25,20 +25,35 @@ let account = null, session = 0;
 export function forgetAccount() { account = null; session++; }
 const expired = () => Object.assign(new Error('请重新登录。'), {status:401});
 
-export async function request(path, method='GET', data, key, writeId) {
+export async function request(path, method='GET', data, key, writeId, file={}) {
   const guard = account, started = session;
   const headers = {Accept:'application/json'};
   if (guard) headers['X-Snowshare-Account']=guard;
   if (writeId) headers['X-Snowshare-Write']=writeId;
   if (key) headers['X-Snowshare-Key']=key;
-  if (data) headers['Content-Type']='application/json';
+  if (file.read) {
+    headers['X-Snowshare-Photo']=file.read;
+    headers.Accept='image/jpeg';
+  }
+  if (file.remove) headers['X-Snowshare-Remove']=file.remove;
+  if (file.importing) headers['X-Snowshare-Import']='1';
+  let body=data?JSON.stringify(data):undefined;
+  if (file.blob) {
+    const json=new TextEncoder().encode(body);
+    headers['Content-Type']='application/octet-stream';
+    headers['X-Snowshare-Json-Bytes']=String(json.byteLength);
+    body=new Blob([json,file.blob]);
+  } else if (data) headers['Content-Type']='application/json';
   if (method !== 'GET' && !navigator.onLine) throw new Error('还没保存，联网后再试。关闭本页会丢失输入。');
   let result, payload;
   try {
     result = await fetch('/api/'+path,{method, headers, cache:'no-store', credentials:'same-origin',
       referrerPolicy:'no-referrer',redirect:'manual',signal:AbortSignal.timeout(15000),
-      body: data ? JSON.stringify(data) : undefined});
-    if (result.type!=='opaqueredirect' && result.status!==401) payload = await result.json();
+      body});
+    if (file.read && result.ok) {
+      if (result.headers.get('content-type')!=='image/jpeg') throw new Error();
+      payload=await result.blob();
+    } else if (result.type!=='opaqueredirect' && result.status!==401) payload = await result.json();
   } catch {
     if (started!==session || guard!==account) throw expired();
     const writing=method!=='GET';
@@ -57,6 +72,11 @@ export async function request(path, method='GET', data, key, writeId) {
     {status:result.status,unknown:method!=='GET' && result.status>=500});
   if (path==='account' && payload.account) account=payload.account;
   return payload;
+}
+
+export function readPhoto(book,row) {
+  if (!row.photo) throw new Error('这笔账没有小票。');
+  return request('books/'+book+'/photos/'+row.id,'GET',undefined,undefined,undefined,{read:row.photo});
 }
 
 async function snapshot(id, writeId) {
@@ -95,7 +115,7 @@ export async function listTrips(previous) {
   return (await directory(previous,{strict:true})).trips;
 }
 export async function createTrip(t,delivery={}) {
-  await request('books/'+t.id,'POST',{trip:sharedData(t),me:t.me});
+  await request('books/'+t.id,'POST',{trip:sharedData(t),me:t.me},undefined,undefined,{importing:delivery.importing});
   delivery.confirmed=true;
   return readTrip(t.id);
 }
@@ -133,13 +153,15 @@ function matchingPayments(t,payment) {
     Math.abs(Date.parse(p.date)-Date.parse(payment.date))<=86400000);
 }
 
-// Only an exact, untitled same-day split on behalf of another linked
-// participant warrants interrupting an otherwise ordinary expense.
+// Notes and photos are not monetary differences. An imported placeholder
+// can also be the same receipt as a newly described expense.
 function proxyMatches(t,cost) {
-  if (cost.kind==='refund' || cost.title!=='支出' || cost.mode!=='equal' ||
+  if (cost.kind==='refund' || cost.mode!=='equal' ||
       cost.payer===t.me || !t.sync.shared || !t.sync.claimed.includes(cost.payer)) return [];
   const people=Object.keys(cost.shares);
-  return t.expenses.filter(e=>e.id!==cost.id && e.kind!=='refund' && e.title==='支出' &&
+  const title=nicknameKey(cost.title);
+  return t.expenses.filter(e=>e.id!==cost.id && e.kind!=='refund' &&
+    (title==='支出' || nicknameKey(e.title)==='支出' || nicknameKey(e.title)===title) &&
     e.date===cost.date && e.payer===cost.payer && e.amount===cost.amount && e.mode==='equal' &&
     Object.keys(e.shares).length===people.length && people.every(id=>Object.hasOwn(e.shares,id)));
 }
@@ -299,7 +321,8 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
   for (let tries=0; tries<4; tries++) {
     intent.pending={base,data,input};
     try {
-      const result=await request('books/'+base.id,'PUT',{trip:data,revision:base.sync.revision,writeId});
+      const result=await request('books/'+base.id,'PUT',{trip:data,revision:base.sync.revision,writeId},
+        undefined,undefined,intent.attachment);
       intent.pending.confirmed=true;
       const fresh=await readTrip(base.id);
       intent.reviewed=result.alreadySaved || fresh.sync.revision!==base.sync.revision+1;
