@@ -53,11 +53,13 @@ export function mergeTrip(base, local, remote) {
   function matches(field,key,offsets,compatible=()=>true) {
     const before=new Map(base[field].map(row=>[row.id,row]));
     const theirs=new Set(remote[field].map(row=>row.id));
-    const mine=local[field].filter(row=>!before.has(row.id) && !theirs.has(row.id));
+    const additions=local[field].filter(row=>!before.has(row.id));
+    const mine=additions.filter(row=>!theirs.has(row.id));
     if (!mine.length) return [];
+    const localIds=new Set(additions.map(row=>row.id));
     const index = new Map();
     for (const row of remote[field]) {
-      if (same(row,before.get(row.id))) continue;
+      if (localIds.has(row.id) || same(row,before.get(row.id))) continue;
       const id=key(row);
       if (!index.has(id)) index.set(id,[]);
       index.get(id).push(row);
