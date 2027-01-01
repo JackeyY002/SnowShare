@@ -10,7 +10,6 @@ const row=(id,amount,people=group,title='支出')=>({...demo.expenses[0],id,paye
   note:'私人备注',shares:allocate(amount,people)});
 const other=Array.from({length:29},(_,i)=>row('other'+i,301+i,['p1','p2'],'其他人的支出'));
 const original=[row('three',1800),row('four',2400,[...group,'p4']),row('absent',600,['p1','p2']),...other];
-const textOnly=s=>s.split('\n截至 ')[0].trim();
 const details=s=>s.split('\n').filter(line=>line.startsWith(date));
 const lookup=async(p,query)=>{
   await p.fill('#expense-query',query);
@@ -22,7 +21,7 @@ async function copy(p){
   const statement=await p.evaluate(()=>navigator.clipboard.copy);
   await p.evaluate(()=>navigator.clipboard.writeText=async()=>{throw Error('denied');});
   await click(p,'#copy-bill');await p.waitForSelector('#personal-copy');
-  assert.equal(textOnly(await p.inputValue('#personal-copy')),textOnly(statement));
+  assert.equal(await p.inputValue('#personal-copy'),statement);
   assert(!/私下昵称|其他人的支出|私人备注|@|https?:|join=|p[1-6]|three|four|absent|器材|480\.00|498\.00|288\.00/.test(statement));
   await shot(p,'personal-copy-'+details(statement).length+'-'+p.viewportSize().width);
   await close(p);await click(p,'[data-page=overview]');

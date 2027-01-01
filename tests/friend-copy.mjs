@@ -19,7 +19,7 @@ await run(async()=>{
     const msg=await a.evaluate(()=>navigator.clipboard.copy);
     assert.match(msg,/晨的账单/);assert.match(msg,/晨的租具/);
     assert(!/私下昵称|与晨无关|join=|https?:|@|记录编号/.test(msg));
-    assert(msg.includes('截至'));
+    assert(msg.includes('账本更新于'));
     if(n==='paid'){
       await a.evaluate(()=>navigator.clipboard.writeText=async()=>{throw Error('denied');});
       await click(a,'#copy-bill');await a.waitForSelector('#personal-copy');

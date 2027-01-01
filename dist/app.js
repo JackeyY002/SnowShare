@@ -1299,9 +1299,11 @@ async function importJSON(file) {
 function statementText(t,[title,...lines]) {
   const revision=t.sync?.revision;
   if (!Number.isSafeInteger(revision) || revision<1) throw new Error('无法核对账本版本，请刷新后再复制。');
-  const time=new Date().toISOString().slice(0,16).replace('T',' ');
-  return [title+' · 账本第 '+revision+' 版',...lines,
-    '截至 '+time+' UTC · 同一账本，版号越大越新'].join('\n');
+  const updated=new Date(t.sync.modified);
+  const stamp=updated.getTime()>0
+    ? '账本更新于 '+updated.toISOString().slice(0,16).replace('T',' ')+' UTC · ' : '';
+  return [title+' · 账本第'+revision+'版',...lines,
+    stamp+'同一账本，版号越大越新'].join('\n');
 }
 
 function personalBill(id) {
@@ -1432,9 +1434,12 @@ async function copySettlement() {
   const text=statementText(t,[
     `【雪伴 · ${t.name}】`,
     ...(offline||uncertain?['云端尚未核对，转账前请联网确认。']:[]),
-    `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`, '', '待结算：',
-    ...(plan.length?plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`):['所有人的账已结清。']),
-    '', '请实际转账后在账本里记录，以上方案会随新费用更新。'
+    `${t.currency} · 净支出 ${money(total(t))} · ${t.members.length} 人同行`,
+    ...(plan.length ? [
+      '已转过请先核对，别重复付。', '待结算：',
+      ...plan.map(p=>`${receiptName(p.from)} 支付给 ${receiptName(p.to)} ${money(p.amount)}`),
+      '', '转账后请记账，或请领队代记。'
+    ] : ['', '所有人的账已结清。'])
   ]);
   try{await navigator.clipboard.writeText(text);notify('结算清单已复制，可以发给朋友');}
   catch {await manualCopy(t,text,false);}

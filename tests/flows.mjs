@@ -37,7 +37,7 @@ await run(async()=>{
   await close(a);await a.getByText('$14.00',{exact:true}).first().waitFor();
   await action(a,'copy-settlement');
   const next=await a.inputValue('#settlement-text');
-  assert.match(next,/14\.00/);assert.match(next,/USD/);assert.match(next,/截至/);
+  assert.match(next,/14\.00/);assert.match(next,/USD/);assert.match(next,/账本更新于/);
   await close(a);
   await a.context().setOffline(true);
   await action(a,'copy-settlement');

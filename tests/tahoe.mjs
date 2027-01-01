@@ -161,7 +161,7 @@ async function route(solo) {
   for (const value of ['84.01','280.00','195.99'])assert((await c.innerText('#modal')).includes(value));
   await close(c);await action(c,'copy-settlement');
   const text=await c.evaluate(()=>navigator.clipboard.copy);
-  assert.match(text,/USD/);assert.match(text,/截至/);assert(!text.includes('join='));
+  assert.match(text,/USD/);assert.match(text,/账本更新于/);assert(!text.includes('join='));
   assert.deepEqual(text.split('\n').filter(s=>s.includes(' 支付给 ')),['冬 支付给 安 $59.00','冬 支付给 博 $131.00','雨 支付给 博 $204.00','林 支付给 博 $85.00']);
   await c.evaluate(()=>window.scrollTo(0,0));
   await shot(c,'settled-person');

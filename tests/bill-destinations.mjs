@@ -48,7 +48,7 @@ await run(async()=>{
       return {line,top:el.scrollTop,height:el.clientHeight,fit:(i+3)*line<=el.clientHeight};
     },due);
     const manual=await p.inputValue('#personal-copy');
-    assert.equal(manual.split('\n截至 ')[0],copy.split('\n截至 ')[0]);
+    assert.equal(manual,copy);
     console.log(mode,'destination lines',due+2,due+3,'duplicate refund label',copy.includes('退款（退款）'),'preview',visible);
     await fit(p);await shot(p,'copy-'+mode);
     if(before){assert(due>=50);assert(!visible.fit);if(paid)assert(copy.includes('退款（退款）'));}
