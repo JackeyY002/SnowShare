@@ -224,12 +224,19 @@ async function reviewExisting(base,intent) {
   return fresh;
 }
 
+function requireMissingReceipt(applied,trip,base) {
+  if (applied!==false || trip.sync.revision-base.sync.revision>=128) {
+    throw new Error('已无法核对上次回执。请关闭窗口查看最新记录，未重新提交。');
+  }
+}
+
 // Each dialog owns one operation, including its retries. Never persist the draft.
 // Only an explicit conflict or a receipt lookup can make replay safe.
 export async function saveTrip(original, draft, intent={},showComparison=false) {
   const input=sharedData(draft);
   let base=original, data=input;
   const writeId=intent.writeId ??= uid();
+  let retrying=!!intent.pending;
   if (intent.pending) {
     const sent=intent.pending;
     const {trip,applied}=await snapshot(original.id,writeId);
@@ -243,9 +250,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     }
     // The server retains receipts over a window of 128 revisions. A missing
     // receipt outside it is inconclusive, even if the row is absent today.
-    if (applied!==false || trip.sync.revision-sent.base.sync.revision>=128) {
-      throw new Error('已无法核对上次回执。请关闭窗口查看最新记录，未重新提交。');
-    }
+    requireMissingReceipt(applied,trip,sent.base);
     ({base,data}=sent);
   } else if (intent.comparison) {
     if (!same(input,intent.comparison.input)) intent.comparison=null;
@@ -293,13 +298,19 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       if (intent.pending.confirmed || err.unknown) {
         throw Object.assign(new Error('结果待核对。请保留本页，点下方按钮核对，勿另记一笔。'),{unknown:true});
       }
-      intent.pending=null;
-      // A 412 also stops older clients. Here the original snapshot and
-      // verifyEditContext below can distinguish additions from stale deletes.
-      if (err.status!==409 && err.status!==412) throw err;
+      // 412 also stops old pages. Keep any previously uncertain write
+      // across a failed lookup: its first copy could still be in flight.
+      const conflict=err.status===409 || err.status===412;
+      if (!conflict || !retrying) intent.pending=null;
+      if (!conflict) throw err;
     }
     const {trip:remote,applied}=await snapshot(base.id,writeId);
-    if (applied) { intent.reviewed=true; return remote; }
+    if (applied) { intent.pending=null; intent.reviewed=true; return remote; }
+    if (retrying) {
+      requireMissingReceipt(applied,remote,base);
+      retrying=false;
+      intent.pending=null;
+    }
     if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
     if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
     if (intent.comparison) checkCompared(original,remote,intent.comparison);
