@@ -20,9 +20,14 @@ for (const [path, {type}] of Object.entries(current)) {
     : execFileSync('git', ['show', baseline+':dist'+path], {encoding:'utf8'});
   old[path] = { type, content };
 }
-let assets = old, url, browser;
+let assets = old, url, browser, oldEntry = false;
 const server = createServer(async (req, res) => {
-  const response = await respond(new Request(new URL(req.url,url)), null, assets);
+  const active=assets;
+  if(oldEntry && new URL(req.url,url).pathname==='/app.js') {
+    oldEntry=false;
+    assets=current;
+  }
+  const response = await respond(new Request(new URL(req.url,url)), null, active);
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 });
@@ -51,6 +56,27 @@ try {
   await page.reload();await page.waitForSelector('a[href^="/signin-with-chatgpt"]');
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),source);
   assert.equal(await page.innerText('footer'),'v'+BUILD_VERSION.label);
+  for(const mixedEntry of [true,false]) {
+    const clean=await browser.newContext({locale:'zh-CN'});
+    const tab=await clean.newPage();
+    const failures=[];
+    tab.on('pageerror',e=>failures.push(e.name));
+    tab.setDefaultTimeout(8500);
+    await tab.addInitScript(k=>{
+      if (performance.getEntriesByType('navigation')[0]?.type!=='reload') localStorage.setItem(k,JSON.stringify({version:1,active:null,trips:[]}));
+    },key);
+    assets={...current,'/index.html':old['/index.html']};
+    if(mixedEntry) assets['/app.js']=old['/app.js'];
+    oldEntry=mixedEntry;
+    await tab.goto(url,{waitUntil:'commit'});
+    await tab.waitForSelector('a[href^="/signin-with-chatgpt"]');
+    assert.deepEqual(failures,[]);
+    assert.equal(await tab.innerText('footer'),'v'+BUILD_VERSION.label);
+    assert.equal(await tab.evaluate(k=>localStorage.getItem(k),key),JSON.stringify({version:1,active:null,trips:[]}));
+    await clean.close();
+  }
+  assets=current;
+  console.log('PASS mixed 1.3.1 HTML or entry with current modules recovers on first navigation without writing the old ledger');
   await context.setOffline(true);
   await page.reload({timeout:3000}).catch(()=>{});
   assert.equal(await page.locator('#journeys').count(),0);
