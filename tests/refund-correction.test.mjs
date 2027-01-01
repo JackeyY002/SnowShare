@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {refundRemoval} from '../dist/sync.js';
+import {refundRemoval,refundCorrection} from '../dist/sync.js';
+import {refundShares} from '../dist/ledger.js';
 
 const sum=xs=>xs.reduce((s,v)=>s+v,0);
 const spread=xs=>Math.max(...xs)-Math.min(...xs);
@@ -61,4 +62,30 @@ test('preserve old unrelated, explicit and non-equal credit shares',()=>{
   next.values={p1:'5',p2:'5.01'};assert.equal(refundRemoval(book,row),undefined);
   delete next.values;
   next.shares={p1:490,p2:511};assert.equal(refundRemoval(book,row),undefined);
+});
+
+test('correcting a partial amount keeps unrelated receipts and avoids new gaps',t=>{
+  let cases=0,changes=0;
+  for(let n=2;n<=12;n++)for(let extra=0;extra<n;extra++){
+    for(let i=1;i<=n;i++){
+      const amount=n*1000+extra;
+      const book=series(n,amount,[n*10+i,n*5+i,n*3+extra]);
+      const [bill,...credits]=book.expenses,ids=Object.keys(bill.shares);
+      for(const edit of credits)for(const cents of [1,Math.max(1,i-1),n+2,n*20]){
+        const revised=refundShares(book,bill,cents,edit.id);
+        const plan=refundCorrection(book,edit,revised);
+        const owed=ids.map(id=>bill.shares[id]-sum(credits.map(r=>
+          r.id===edit.id?revised[id]:(plan?.changes.get(r.id)?.after||r.shares)[id])));
+        assert(spread(owed)<=1);assert.equal(sum(owed),amount-sum(credits.map(r=>r.amount))-cents+edit.amount);
+        cases++;
+        if(!plan)continue;
+        changes++;assert(!plan.changes.has(edit.id));
+        for(const [k,id] of ids.entries()){
+          const original=bill.shares[id]-sum(credits.map(r=>r.shares[id]));
+          assert.equal(owed[k]-original,plan.impact.shares[id]-revised[id]);
+        }
+      }
+    }
+  }
+  t.diagnostic('corrected amounts '+cases+', with related adjustment '+changes);
 });

@@ -15,7 +15,7 @@ const suite=['drafts','mobile','invite-entry','cloud-browser','flows','files',
   'arrival','bindings','extra-name','accessibility','exit','exit-changes','exit-inflight','exit-return','mixed-client',
   'review-race','twins','friend-copy','bill-destinations','manual-copy','manual-return','create-receipt','create-overlap',
   'invite-switch','concurrent-receipts','proxy-receipts','focus-receipt','rosters',
-  'refund','refund-race','prior-refund','refund-correction','large-backup','capacity',
+  'refund','refund-race','prior-refund','refund-correction','refund-edit','large-backup','capacity',
   'export-session','import-resume','find-cost','find-exact','find-copy',
   'find-focus','find-self','find-day','open-entry','late-transfer','whole-payment','partial-receipt','paid-delete','undo-expense','undo-race'];
 const engines=target==='both' ? ['chrome','webkit'] : [target];
