@@ -37,7 +37,7 @@ export function recentRosters(t) {
   return choices;
 }
 
-export function openEntry({t, existing, openModal, esc, avatar, money, receiptName, today, onSave, onRefund, readPhoto}) {
+export function openEntry({t, existing, openModal, esc, avatar, money, receiptName, today, onSave, onRefund, readPhoto, onLost}) {
   const id = existing?.id || uid();
   const refund = existing?.kind === 'refund';
   // A previous itemized or unequal bill must keep its amounts when editing its name or payer.
@@ -112,7 +112,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
 
   const form = $('#expense-form');
   const input = $('#expense-amount');
-  const extras=attachExtras(form,existing,readPhoto);
+  const extras=attachExtras(form,existing,readPhoto,onLost);
   const description=$('#expense-title');
   input.addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.isComposing && event.keyCode!==229) {
@@ -250,7 +250,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
   preview();
   if (!fixed) input.focus({preventScroll:true});
   return {
-    hidePhoto:extras.hide,
+    hidePhoto:extras.hide,refreshPhoto:extras.labels,
     save() {
       if (!input.value.trim()) {
         input.focus();
@@ -276,7 +276,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
 
 // Only reached from a saved purchase or its linked credit. A refund is not a
 // settlement. The person who received the cash may be outside the original split.
-export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave,refundCorrection,readPhoto}) {
+export function openRefund({t,existing,source,openModal,esc,avatar,money,today,onSave,refundCorrection,readPhoto,onLost}) {
   if (!source || source.kind==='refund' || !refundShares) throw new Error('请刷新旅程后从原支出记退款。');
   const id=existing?.id || uid(), full=source.mode!=='equal';
   const previous=t.expenses.filter(e=>e.refundOf===source.id && e.id!==id).reduce((n,e)=>n+e.amount,0);
@@ -309,7 +309,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
     `${existing?`<button class="delete-button" data-delete-expense="${id}">删除</button>`:''}
      <button class="button primary save-expense" type="submit" form="expense-form">保存退款</button>`);
   const input=$('#expense-amount'), receiver=$('#expense-payer');
-  const extras=attachExtras($('#expense-form'),existing,readPhoto);
+  const extras=attachExtras($('#expense-form'),existing,readPhoto,onLost);
   const portions=[...document.querySelectorAll('.credit-share .share-value')];
   const split=cents=>existing?.amount===cents?existing.shares:refundShares(t,source,cents,id);
   const correctionFor=(cents,shares)=>existing && existing.amount!==cents && previous
@@ -341,7 +341,7 @@ export function openRefund({t,existing,source,openModal,esc,avatar,money,today,o
   };
   showReceiver();
   preview();(full?receiver:input).focus({preventScroll:true});
-  return {hidePhoto:extras.hide,save(){
+  return {hidePhoto:extras.hide,refreshPhoto:extras.labels,save(){
     const cents=toCents(input.value), shares=split(cents);
     if (previous && existing && cents!==existing.amount && !refundCorrection)
       throw new Error('页面刚更新，请刷新旅程后核对原单，再修改退款。');

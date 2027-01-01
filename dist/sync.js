@@ -157,11 +157,15 @@ function matchingPayments(t,payment) {
 // can also be the same receipt as a newly described expense.
 function proxyMatches(t,cost) {
   if (cost.kind==='refund' || cost.mode!=='equal' ||
-      cost.payer===t.me || !t.sync.shared || !t.sync.claimed.includes(cost.payer)) return [];
+      cost.payer===t.me || !t.sync.shared || t.sync.claimed.length<2) return [];
+  // Two different members can both copy a ticket for a friend who has
+  // not joined yet. Only compare a named match in that case.
+  const claimed=t.sync.claimed.includes(cost.payer);
   const people=Object.keys(cost.shares);
   const title=nicknameKey(cost.title);
   return t.expenses.filter(e=>e.id!==cost.id && e.kind!=='refund' &&
-    (title==='支出' || nicknameKey(e.title)==='支出' || nicknameKey(e.title)===title) &&
+    ((claimed && (title==='支出' || nicknameKey(e.title)==='支出')) ||
+      (title!=='支出' && nicknameKey(e.title)===title)) &&
     e.date===cost.date && e.payer===cost.payer && e.amount===cost.amount && e.mode==='equal' &&
     Object.keys(e.shares).length===people.length && people.every(id=>Object.hasOwn(e.shares,id)));
 }

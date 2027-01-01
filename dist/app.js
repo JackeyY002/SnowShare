@@ -81,6 +81,7 @@ function lockPendingEntry() {
       delete el.dataset.waiting;
     }
   }
+  expenseDraft?.refreshPhoto?.();
 }
 // This request can no longer be verified. Keep the amount and shares
 // available for inspection until the user chooses to close the dialog.
@@ -611,6 +612,12 @@ function expenseModal(id,refundOf) {
   expenseDraft=open({
     t, existing, source, openModal, esc, avatar, money, receiptName, today:recordedDay,
     readPhoto:cloud.readPhoto && (()=>cloud.readPhoto(t.id,existing)),
+    onLost(err) {
+      if (viewId===t.id && modalJourney===t.id) {
+        epoch++;
+        showFailure(err);
+      }
+    },
     refundCorrection:cloud.refundCorrection,
     onRefund() {
       if (saving) return;
