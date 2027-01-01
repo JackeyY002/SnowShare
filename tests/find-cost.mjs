@@ -72,7 +72,12 @@ await run(async()=>{
     }
     if(n===32){
       await p.setViewportSize({width:320,height:480});await p.evaluate(()=>document.documentElement.style.fontSize='200%');
-      await fit(p);await p.locator(field).scrollIntoViewIfNeeded();await shot(p,'find-large');
+      await p.locator(field).blur();await p.locator(field).focus();await fit(p);await shot(p,'find-large');
+      assert(await p.evaluate(()=>{
+        const rect=document.querySelector('#expense-matches').getBoundingClientRect();
+        const bar=document.querySelector('.add-zone').getBoundingClientRect();
+        return rect.top>=0 && rect.bottom<=Math.min(innerHeight,bar.height?bar.top:innerHeight)+1;
+      }),'find status must be visible above the dock');
       await p.evaluate(()=>document.documentElement.style.fontSize='100%');await p.setViewportSize({width:390,height:844});
     }
     await target.click();await p.fill('#expense-amount','18.77');await save(p);
