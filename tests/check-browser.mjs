@@ -13,7 +13,7 @@ if (!['chrome','webkit','both'].includes(target) || process.argv.length>3) {
 const suite=['drafts','mobile','first-group','keyboard-roster','name-feedback','create-feedback','invite-entry','cloud-browser','migration-window','flows','files',
   'sessions','settlement-races','directory','tahoe',
   'arrival','bindings','extra-name','accessibility','exit','exit-changes','exit-inflight','exit-return','mixed-client',
-  'review-race','twins','friend-copy','statement-order','bill-destinations','manual-copy','manual-return','create-receipt','create-overlap',
+  'review-race','twins','roster-twins','friend-copy','statement-order','bill-destinations','manual-copy','manual-return','create-receipt','create-overlap',
   'invite-switch','concurrent-receipts','proxy-receipts','focus-receipt','rosters',
   'refund','refund-race','prior-refund','refund-correction','refund-edit','legacy-refund','large-backup','capacity',
   'export-session','import-resume','find-cost','find-exact','find-copy',
