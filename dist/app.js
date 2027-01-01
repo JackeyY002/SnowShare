@@ -78,7 +78,9 @@ async function work(action) {
   document.body.setAttribute('aria-busy','true');
   const form=document.querySelector('#modal[open] form, #account-form');
   if (form) form.inert=true;
-  const delay=setTimeout(()=>{ $('#progress').hidden=false; },250);
+  // An installed 1.x shell can briefly serve HTML without the progress element.
+  const progress=$('#progress');
+  const delay=setTimeout(()=>{ if (progress) progress.hidden=false; },250);
   try { await action(); }
   catch(err) { showFailure(err); }
   finally {
@@ -86,8 +88,8 @@ async function work(action) {
     saving=false;
     document.body.removeAttribute('aria-busy');
     clearTimeout(delay);
-    $('#progress').hidden=true;
-    if (!$('#modal').open && screen==='ready') refresh();
+    if (progress) progress.hidden=true;
+    if (!openPendingInvite() && !$('#modal').open && screen==='ready') refresh();
   }
 }
 function applyTrip(t) {
@@ -786,7 +788,7 @@ $('#modal').addEventListener('close',()=>{
       ($(focusAfterClose) || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
     }
     focusAfterClose=null;
-    refresh();
+    if (!openPendingInvite()) refresh();
   }
 });
 
@@ -804,10 +806,11 @@ function loginLink() {
   if (!pendingInvite) return '/signin-with-chatgpt?return_to=%2F';
   const nonce=sessionChannel ? uid() : 'invite';
   if (sessionChannel) {
-    resumeChannel=new BroadcastChannel('resume-'+nonce);
-    resumeChannel.onmessage=event=>{
-      if (event.data!=='ready' || screen!=='login' || !pendingInvite) return;
-      resumeChannel.postMessage(pendingInvite[0]);
+    const channel=resumeChannel=new BroadcastChannel('resume-'+nonce);
+    channel.onmessage=event=>{
+      if (channel!==resumeChannel || screen!=='login' || !pendingInvite) return;
+      if (event.data==='ready') return channel.postMessage(pendingInvite[0]);
+      if (event.data!=='received') return;
       stopResume();
       pendingInvite=null;
       work(boot);
@@ -818,16 +821,34 @@ function loginLink() {
 async function resumeInvite() {
   if (!returning || pendingInvite || !sessionChannel || !/^[0-9a-f-]{36}$/.test(returning)) return;
   const channel=new BroadcastChannel('resume-'+returning);
-  const match=await new Promise(resolve=>{
-    const timer=setTimeout(()=>resolve(null),1200);
-    channel.onmessage=event=>{
-      clearTimeout(timer);
-      resolve(String(event.data).match(invitePattern));
-    };
-    channel.postMessage('ready');
-  });
-  channel.close();
-  if (match && profile) {pendingInvite=match;inviteHint=false;}
+  // A mobile browser may briefly suspend the original tab during sign-in.
+  const announce=()=>channel.postMessage('ready');
+  const retry=setInterval(announce,350);
+  try {
+    const match=await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(null),5000);
+      channel.onmessage=event=>{
+        const invite=String(event.data).match(invitePattern);
+        if (!invite) return;
+        clearTimeout(timer);
+        resolve(invite);
+      };
+      announce();
+    });
+    if (match && profile && pendingInvite===null) {
+      pendingInvite=match;
+      inviteHint=false;
+      channel.postMessage('received');
+    }
+  } finally {
+    clearInterval(retry);
+    channel.close();
+  }
+}
+function registrationHint() {
+  if (pendingInvite) return '已通过 ChatGPT 登录。填写昵称后，选择你的名字或直接加入旅程。';
+  if (inviteHint) return '填写昵称后，请重新打开朋友发来的邀请链接。';
+  return '已通过 ChatGPT 登录。填写朋友熟悉的名字，开始你的第一趟旅程。';
 }
 function renderAccount() {
   let body='';
@@ -835,7 +856,7 @@ function renderAccount() {
   else if (screen==='error') body=`<h1>暂时无法连接</h1><p>${esc(message)}</p><button class="button primary" data-action="retry">重新连接</button>`;
   else if (screen==='register') {
     body=`<h1>注册雪伴账号</h1>
-      <p>已通过 ChatGPT 登录。填写朋友熟悉的名字，开始你的第一趟旅程。</p>
+      <p id="registration-hint">${registrationHint()}</p>
       <form id="account-form" autocomplete="off">
         <div class="field"><label for="register-name">我的昵称</label>
         <input id="register-name" name="nickname" placeholder="例如 小林" required maxlength="24" enterkeyhint="done"></div>
@@ -990,10 +1011,16 @@ async function invitePanel(t,action) {
 }
 
 function takeInvite() {
-  if (!location.hash.startsWith('#join=')) return;
+  if (!location.hash.startsWith('#join=')) return false;
   pendingInvite=location.hash.match(invitePattern) || false;
   inviteHint=false;
-  history.replaceState(null,'',location.pathname);
+  history.replaceState(viewId?{inside:true}:null,'',location.pathname);
+  return true;
+}
+function openPendingInvite() {
+  if (screen!=='ready' || pendingInvite===null || saving || $('#modal').open) return false;
+  work(()=>joinInvite(pendingInvite));
+  return true;
 }
 async function joinInvite(match) {
   pendingInvite=null;
@@ -1004,9 +1031,9 @@ async function joinInvite(match) {
   async function showPicker(hint='') {
     const options=await request(path,'GET',undefined,key);
     if (options.joined) return finish();
-    openModal('你是哪一位？',esc(options.name),`
+    openModal(options.members.length?'你是哪一位？':'加入旅程',esc(options.name),`
       <div class="pick-people" id="join-people">${options.members.map(m=>`<button data-join="${m.id}">${esc(m.name)}</button>`).join('')}</div>
-      <p class="hint">只显示未被认领的名字。加入后，旅程中的朋友都可以查看和编辑账目。</p>
+      <p class="hint">${options.members.length?'只显示未被认领的名字。':''}加入后，旅程中的朋友都可以查看和编辑账目。</p>
       <button id="join-other" class="text-button">名单里没有我</button>
       <form id="join-form" hidden autocomplete="off">
         <label for="join-name">我的昵称</label><input id="join-name" maxlength="24" required value="${esc(profile.nickname)}">
@@ -1014,11 +1041,18 @@ async function joinInvite(match) {
       </form>`);
     if (hint) formError(hint);
     async function submit(selection) {
-      try {await request(path,'POST',{...selection,revision:options.revision},key);await finish();}
+      try {await request(path,'POST',{...selection,revision:options.revision},key);}
       catch(err) {
-        if(err.status===409) await showPicker('名单刚有变化，请重新选择。');
-        else throw err;
+        if(err.status===409 || err.unknown) {
+          // Query membership before offering another choice after a lost reply.
+          try { return await showPicker(err.status===409?'名单刚有变化，请重新选择。':'还未加入，请重新选择。'); }
+          catch(checkError) {return retryJoin(checkError);}
+        }
+        if (err.status===404) return retryJoin(err);
+        throw err;
       }
+      try {await finish();}
+      catch(err) {retryJoin(err);}
     }
     for (const b of document.querySelectorAll('[data-join]')) b.onclick=()=>work(()=>submit({member:b.dataset.join}));
     $('#join-other').onclick=()=>{ $('#join-form').hidden=false;$('#join-other').hidden=true;$('#join-name').select(); };
@@ -1026,18 +1060,23 @@ async function joinInvite(match) {
       e.preventDefault();e.stopPropagation();
       work(()=>submit({name:$('#join-name').value.trim()}));
     };
-    if(!options.members.length) $('#join-other').click();
+    if(!options.members.length) {
+      $('#join-form').hidden=false;
+      $('#join-other').hidden=true;
+    }
   }
   async function finish() {
     applyTrip(await readTrip(id));closeModal();enterJourney(id,true);
   }
-  try {await showPicker();}
-  catch(err) {
+  function retryJoin(err) {
     if (err.status===401) return;
-    openModal('暂时无法加入','',`<p>${esc(err.message)}</p><p class="hint">旧版链接需要由发起人在新版本重新生成。</p>`,
+    const hint=err.status===404?'请向发起人索取最新邀请链接。':'联网后点重试，将先核对是否已经加入。';
+    openModal('暂时无法核对旅程','',`<p>${esc(err.message)}</p><p class="hint">${hint}</p>`,
       '<button class="button" data-action="close-modal">关闭</button><button class="button primary" id="join-retry">重试</button>');
     $('#join-retry').onclick=()=>work(()=>joinInvite(match));
   }
+  try {await showPicker();}
+  catch(err) {retryJoin(err);}
 }
 
 function paintConnection() {
@@ -1111,7 +1150,12 @@ async function boot() {
   if(!profile.nickname){screen='register';render();return;}
   await loadHome();
 }
-window.addEventListener('hashchange',()=>{takeInvite();if(screen==='ready' && pendingInvite!==null)work(()=>joinInvite(pendingInvite));});
+window.addEventListener('hashchange',()=>{
+  if (!takeInvite()) return;
+  if (screen==='login') renderAccount();
+  else if (screen==='register') $('#registration-hint').textContent=registrationHint();
+  else if (screen==='ready') openPendingInvite();
+});
 window.addEventListener('online',()=>{offline=false;uncertain=true;paintConnection();refresh();});
 window.addEventListener('offline',()=>{offline=true;paintConnection();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

@@ -1,6 +1,25 @@
 import { uid, validateState } from './ledger.js';
 import { sharedData, mergeTrip, same } from './shared.js';
 
+// Only a cached 1.x entry imports this API. Its dependency graph can cross
+// the instant when the old worker retires. Retry that boot once, before paint.
+export function setupSharing() {
+  return {
+    status:()=>'', paintStatus(){},
+    start() {
+      const retry=document.createElement('button');
+      retry.type='button';
+      retry.className='button primary';
+      retry.textContent='雪伴已更新，点此重新打开';
+      retry.onclick=()=>location.reload();
+      document.body.replaceChildren(retry);
+      if (history.state?.upgrading) return;
+      history.replaceState({upgrading:true},'');
+      location.reload();
+    },
+  };
+}
+
 // The server verifies the Sites session. This value only detects a switched account.
 let account = null, session = 0;
 export function forgetAccount() { account = null; session++; }
