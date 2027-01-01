@@ -1,0 +1,11 @@
+{
+  "name": "雪伴 SnowShare",
+  "short_name": "雪伴",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "zh-CN",
+  "display": "standalone",
+  "background_color": "#f3f6f7",
+  "theme_color": "#172f38",
+  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

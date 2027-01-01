@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { demoState, total } from '../dist/ledger.js';
+import { mergeTrip, sharedData } from '../dist/shared.js';
+import { handleApi } from '../services/sync/api.js';
+import { openDatabase } from '../services/sync/database.mjs';
+
+const newKey = () => randomBytes(32).toString('hex');
+
+// Each case uses its own migrated in-memory SQLite database. No network calls.
+async function room(t, create = true) {
+  const db = await openDatabase(':memory:');
+  t.after(() => db.close());
+  const url = new URL('/api/trips/' + randomUUID(), 'https://snowshare.test');
+  const owner = newKey(), editor = newKey();
+  const trip = sharedData(demoState().trips[0]);
+
+  async function send(method, key, data, status = 200, since) {
+    const target = new URL(url);
+    if (since !== undefined) target.searchParams.set('since', since);
+    const request = new Request(target, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-snowshare-key': key },
+      body: JSON.stringify(data),
+    });
+    const response = await handleApi(request, db);
+    assert.equal(response.status, status, method);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body = await response.json();
+    if (status >= 400) {
+      assert.equal(typeof body.error, 'string');
+      assert.equal(Object.hasOwn(body, 'trip'), false);
+    }
+    return body;
+  }
+
+  if (create) {
+    const created = await send('POST', owner, { trip, invite: editor }, 201);
+    assert.equal(created.revision, 1);
+  }
+  return { send, owner, editor, trip };
+}
+
+test('受邀成员能读取和更新单个行程，身份和共享密钥不随账本传递', async t => {
+  const { send, owner, editor, trip } = await room(t);
+  const joined = await send('GET', editor);
+  assert.equal(joined.revision, 1);
+  assert.deepEqual(joined.trip, trip);
+  for (const field of ['id', 'me', 'demo', 'owner', 'editor', 'invite']) {
+    assert.equal(Object.hasOwn(joined.trip, field), false);
+  }
+  for (const key of [owner, editor]) assert.equal(JSON.stringify(joined).includes(key), false);
+  const unchanged = await send('GET', editor, undefined, 200, 1);
+  assert.equal(unchanged.revision, 1);
+  assert.equal(Object.hasOwn(unchanged, 'trip'), false);
+
+  joined.trip.expenses[0].note = '周五晚入住';
+  const saved = await send('PUT', editor, { trip: joined.trip, revision: 1 });
+  assert.equal(saved.revision, 2);
+  const refreshed = await send('GET', owner, undefined, 200, 1);
+  assert.equal(refreshed.revision, 2);
+  assert.deepEqual(refreshed.trip, joined.trip);
+});
+
+test('未知密钥无法查看或写入，只有所有者能更换邀请和停止共享', async t => {
+  const { send, owner, editor, trip } = await room(t);
+  const unknown = newKey(), invite = newKey();
+  await send('GET', unknown, undefined, 404);
+  await send('PUT', unknown, { revision: 1, trip }, 404);
+  await send('PATCH', editor, { revision: 1, invite }, 404);
+  await send('DELETE', editor, { revision: 1 }, 404);
+  assert.equal((await send('GET', editor)).revision, 1);
+
+  assert.equal((await send('PATCH', owner, { revision: 1, invite })).revision, 2);
+  await send('GET', editor, undefined, 404);
+  await send('PUT', editor, { revision: 2, trip }, 404);
+  assert.deepEqual((await send('GET', invite)).trip, trip);
+  await send('PATCH', owner, { revision: 1, invite: newKey() }, 409);
+  await send('DELETE', owner, { revision: 1 }, 409);
+  assert.equal((await send('GET', invite)).revision, 2);
+  await send('DELETE', owner, { revision: 2 });
+  await send('GET', invite, undefined, 404);
+  await send('GET', owner, undefined, 404);
+});
+
+test('拒绝损坏的行程和不合法的分摊，保留上次有效账本及版本', async t => {
+  const { send, owner, editor, trip } = await room(t, false);
+  await send('POST', owner, { trip: { ...trip, members: [] }, invite: editor }, 422);
+  await send('GET', owner, undefined, 404);
+  await send('POST', owner, { trip, invite: editor }, 201);
+
+  for (const change of [
+    bad => { bad.expenses[0].amount++; },
+    bad => { bad.expenses[0].payer = 'missing'; },
+    bad => { bad.members.push({ ...bad.members[0] }); },
+    bad => { bad.groups.push({ id: 'car', name: '去程车', people: ['missing'] }); },
+    bad => { bad.currency = trip.currency === 'CAD' ? 'USD' : 'CAD'; },
+    bad => {
+      const shares = bad.expenses[0].shares;
+      const [first, second] = Object.keys(shares);
+      shares[first]++;
+      shares[second]--;
+    },
+  ]) {
+    const bad = structuredClone(trip);
+    change(bad);
+    await send('PUT', editor, { revision: 1, trip: bad }, 422);
+  }
+  const persisted = await send('GET', owner);
+  assert.equal(persisted.revision, 1);
+  assert.deepEqual(persisted.trip, trip);
+});
+
+test('断线后重试创建和写入，不回滚他人更新或重复记账', async t => {
+  const { send, owner, editor, trip } = await room(t);
+  const edited = structuredClone(trip);
+  edited.expenses.push({ ...edited.expenses[0], id: randomUUID(), title: '补订房间' });
+  const write = { revision: 1, trip: edited };
+  await send('PUT', editor, write);
+  const retry = await send('POST', owner, { trip, invite: editor });
+  assert.equal(retry.retry, true);
+  assert.equal(retry.revision, 2);
+  await send('PUT', editor, write, 409);
+  const saved = await send('GET', editor);
+  assert.equal(saved.revision, 2);
+  assert.deepEqual(saved.trip, edited);
+  const result = mergeTrip(trip, edited, saved.trip);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.merged, edited);
+});
+
+test('两人离线各记一笔，过期版本被拒，合并后两笔各保留一次', async t => {
+  const { send, owner, editor, trip } = await room(t);
+  const mine = structuredClone(trip), theirs = structuredClone(trip);
+  const outbound = { ...trip.expenses[1], id: randomUUID(), title: '去程拼车' };
+  const returnRide = { ...trip.expenses[1], id: randomUUID(), title: '返程拼车' };
+  mine.expenses.push(outbound);
+  theirs.expenses.push(returnRide);
+  await send('PUT', editor, { revision: 1, trip: theirs });
+  await send('PUT', owner, { revision: 1, trip: mine }, 409);
+  const remote = await send('GET', owner);
+  assert.deepEqual(remote.trip, theirs);
+  const { merged, conflicts } = mergeTrip(trip, mine, remote.trip);
+  assert.deepEqual(conflicts, []);
+  await send('PUT', owner, { revision: remote.revision, trip: merged });
+  const saved = await send('GET', editor);
+  assert.equal(saved.revision, 3);
+  assert.equal(saved.trip.expenses.length, trip.expenses.length + 2);
+  for (const item of [outbound, returnRide]) {
+    assert.deepEqual(saved.trip.expenses.filter(e => e.id === item.id), [item]);
+  }
+  assert.equal(total(saved.trip), total(trip) + outbound.amount + returnRide.amount);
+});
+
+test('同一笔费用的两份不同修改必须报告冲突，已保存版本不被覆盖', async t => {
+  const { send, owner, editor, trip } = await room(t);
+  const mine = structuredClone(trip), theirs = structuredClone(trip);
+  mine.expenses[0].note = '住一晚';
+  theirs.expenses[0].note = '住两晚';
+  await send('PUT', owner, { revision: 1, trip: theirs });
+  await send('PUT', editor, { revision: 1, trip: mine }, 409);
+  const remote = await send('GET', editor);
+  const { conflicts } = mergeTrip(trip, mine, remote.trip);
+  assert.equal(conflicts.length, 1);
+  assert.ok(conflicts[0].includes(trip.expenses[0].title));
+  assert.equal(remote.revision, 2);
+  assert.deepEqual(remote.trip, theirs);
+  assert.equal(mine.expenses[0].note, '住一晚');
+});

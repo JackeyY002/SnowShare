@@ -29,6 +29,10 @@ build/
 
 # dist/ contains maintained application source. Only this metadata is generated.
 /dist/version.js
+/dist/server/
+/.snowshare-data/
+*.sqlite
+*.sqlite-*
 
 # Private trip exports
 雪伴账本-*.json
