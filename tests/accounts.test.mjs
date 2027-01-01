@@ -184,3 +184,38 @@ test('协作者可写，不能管理。换链、离开或停止共享后拒绝�
   assert.deepEqual(Object.keys(refusal),['error']);
   await b(path,'GET',undefined,404);
 });
+
+test('非法成员、分组、同额错配与个人分摊不能修改版本，兼容省略 values 的自定义旧账',async t=>{
+  const {a,b,path,trip,input,join,invite}=await create(t);
+  const broken=[
+    x=>x.expenses[0].payer='absent',
+    x=>x.members[0].name=x.members[1].name,
+    x=>x.groups=[{id:'g',name:'car',people:['absent']}],
+    x=>{x.expenses[0].shares.p1++;x.expenses[0].shares.p2--;},
+    x=>Object.assign(x.expenses[0],{mode:'custom',values:{p1:'599.99',p2:'600.01'}})
+  ];
+  for(const breakIt of broken) {
+    const bad=structuredClone(trip);
+    breakIt(bad);
+    await a('books/'+randomUUID(),'POST',{...input,trip:bad},422);
+    await a(path,'PUT',{trip:bad,revision:1,writeId:randomUUID()},422);
+    const before=(await a(path)).trip;
+    assert.equal(before.sync.revision,1);
+    assert.deepEqual(sharedData(before),trip);
+  }
+  const key=await invite();
+  await b(join,'POST',{revision:2,member:'p2'},200,key);
+  const legacy=structuredClone(trip);
+  legacy.expenses[0].mode='custom';
+  delete legacy.expenses[0].values;
+  const writeId=randomUUID();
+  await b(path,'PUT',{revision:3,writeId,trip:legacy});
+  await a(path,'POST',input,409);
+  await a(path,'PUT',{revision:4,writeId:randomUUID(),trip:{...legacy,name:'再改'}});
+  const hit=await b(path,'GET',undefined,200,{'x-snowshare-write':writeId});
+  assert.equal(hit.applied,true);
+  assert.equal(hit.trip.sync.revision,5);
+  assert(!JSON.stringify(hit).includes(writeId));
+  assert(!('receipts' in hit.trip));
+  assert.equal((await b(path,'GET',undefined,200,{'x-snowshare-write':randomUUID()})).applied,false);
+});
