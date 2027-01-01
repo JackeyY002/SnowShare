@@ -48,18 +48,40 @@ export const extrasMarkup=`
     <button type="button" id="photo-preview" aria-expanded="false" hidden><img alt="小票预览"><span>展开小票</span></button>
   </details>`;
 
-export function attachExtras(form,existing,read,onLost) {
+// Keep the disclosure shared with refunds, whose category is never edited.
+function addCategory(details,initial) {
+  const summary=details.querySelector('summary');
+  summary.firstElementChild.textContent='分类、备注和小票';
+  const label=document.createElement('label');
+  label.className='category-field';
+  label.textContent='分类';
+  const select=document.createElement('select');
+  select.id='expense-category';
+  select.add(new Option('不分类','other'));
+  for (const [value,item] of Object.entries(ledger.CATEGORIES)) {
+    if (value!=='other') select.add(new Option(item.name,value));
+  }
+  select.value=initial || 'other';
+  label.append(select);
+  summary.after(label);
+  return select;
+}
+
+export function attachExtras(form,existing,read,onLost,allowCategory=false) {
   const find=id=>form.querySelector('#'+id);
   const details=form.querySelector('.entry-extras'),note=find('expense-note');
   const view=find('view-photo'),choose=find('choose-photo'),take=find('take-photo');
   const remove=find('remove-photo'),reset=find('reset-photo'),status=find('photo-state');
   const preview=find('photo-preview'),img=preview.querySelector('img');
   const original=existing?.photo;
+  const category=allowCategory ? addCategory(details,existing?.category) : null;
   let photo=original, blob=null, busy=false, selecting=false, failedPick=false, generation=0, url, failure='';
   note.value=existing?.note || '';
+  const initialNote=note.value; // Browsers normalize old CRLF line endings in a textarea.
   function labels(){
     find('note-count').textContent=note.value.length+' / 500';
-    find('extras-state').textContent=[note.value.trim()?'有备注':'',photo?'有小票':original?'待移除':''].filter(Boolean).join(' · ') || '选填';
+    const name=category && category.value!=='other' ? ledger.CATEGORIES[category.value].name : '';
+    find('extras-state').textContent=[name,note.value.trim()?'有备注':'',photo?'有小票':original?'待移除':''].filter(Boolean).join(' · ') || '选填';
     view.hidden=!photo || !!url || failedPick;
     find('skip-photo').hidden=!failedPick;
     remove.hidden=!photo;
@@ -146,6 +168,7 @@ export function attachExtras(form,existing,read,onLost) {
   picker(choose,find('photo-file'));
   picker(take,find('photo-camera'));
   note.oninput=labels;
+  if (category) category.oninput=labels;
   view.onclick=()=>show();
   function select(token){
     hide();failure='';failedPick=false;photo=token;blob=null;changed();
@@ -167,7 +190,8 @@ export function attachExtras(form,existing,read,onLost) {
       details.open=true;
       throw Object.assign(new Error('这次照片未选好。请重新选择或取消这次选图。'),{photoRetry:true});
     }
-    row.note=note.value;
+    if (category) row.category=category.value;
+    row.note=existing && note.value===initialNote ? existing.note : note.value;
     if (photo) row.photo=photo;
     else delete row.photo;
     return {blob,remove:original!==photo?original:undefined};

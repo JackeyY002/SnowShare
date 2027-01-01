@@ -111,6 +111,13 @@ button:focus-visible {scroll-margin-block:12px}
 .expense-row,.balance-row,.payment {width:100%;padding:16px 12px;border-bottom:1px solid var(--line);gap:15px}
 .expense-row:last-child,.payment:last-child,.balance-row:last-child {border-bottom:0}
 .expense-row .icon,.balance-row .icon {color:#7b8fa9}
+.category-mark {
+  display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:50%;
+  color:var(--ink);background:var(--blue-soft);
+  color:color-mix(in srgb,var(--category) 46%,#071834);
+  background:color-mix(in srgb,var(--category) 21%,white);
+}
+.category-icon {width:21px;height:21px}
 .txn-title {flex:1;align-items:flex-start;flex-direction:column;gap:3px;min-width:0}
 .txn-title strong {font-weight:550}
 .txn-title small {margin:0}
@@ -189,7 +196,7 @@ button:focus-visible {scroll-margin-block:12px}
   .payment {gap:8px;font-size:.9375rem}
   .payment .pill {padding-inline:10px;min-height:40px}
   .parties {gap:5px}
-  .balance-row .avatar,.expense-row .avatar {width:35px;height:35px}
+  .balance-row .avatar,.expense-row .avatar,.category-mark {width:35px;height:35px}
   .empty {padding-block:40px}
   .history .value,.balance-row .value {font-size:.9375rem}
   footer {padding:12px 0}
@@ -283,6 +290,7 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
   .balance-row .avatar,.expense-row .avatar {display:none}
   .expense-row,.balance-row,.payment {flex-wrap:wrap;gap:6px}
   .expense-row .txn-title,.payment :is(.parties,.txn-title) {flex-basis:100%}
+  .expense-row .category-mark+.txn-title {flex-basis:calc(100% - 45px)}
   .payment .value,.expense-row .value {max-width:100%}
   .payment button {margin-left:auto}
   .balance-row .value {max-width:56%}
