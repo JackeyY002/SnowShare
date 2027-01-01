@@ -291,3 +291,34 @@ for (const field of ['expenses','transfers']) for(const keep of [true,false]) fo
     assert.equal(fresh[field].filter(e=>e.id===local.id).length,keep&&when!=='during'?1:0);
   });
 }
+
+for(const keep of [false,true])for(const mutation of ['older','another','same','gone']){
+  test('manual transfer checks the displayed set of matching receipts '+mutation+' keep='+keep,async t=>{
+    const {flags,base,payment,write}=await setup(t);
+    const first={...payment,id:uid()},second={...payment,id:uid()},third={...payment,id:uid()};
+    await write(s=>s.transfers.push(first));
+    const original=await readTrip(base.id),draft={...original,transfers:[first,payment]};
+    await write(s=>s.transfers.push(second));
+    const intent={},save=()=>saveTrip(original,draft,intent,true);
+    const previous=flags.attempts;
+    await assert.rejects(save,e=>e.comparison?.row.id===second.id && e.comparison.priorCount===2);
+    assert.equal(flags.attempts,previous);
+    intent.comparison.keep=keep;
+    await write(s=>{
+      if(mutation==='older')s.transfers[0].amount-=1;
+      if(mutation==='another')s.transfers.push(third);
+      if(mutation==='same')s.name='另改标题';
+      if(mutation==='gone')s.transfers.pop();
+    });
+    const sent=flags.attempts;
+    if(mutation==='same'){
+      await save();const updated=await readTrip(base.id);
+      assert.equal(updated.name,'另改标题');
+      assert.deepEqual(updated.transfers,keep?[first,second,payment]:[first,second]);
+      assert.equal(flags.attempts,sent+(keep?2:0));
+    } else {
+      await assert.rejects(save,/重新核对|变更|撤销/);
+      assert(!(await readTrip(base.id)).transfers.some(e=>e.id===payment.id));
+    }
+  });
+}
