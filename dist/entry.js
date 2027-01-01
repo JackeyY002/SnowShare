@@ -44,6 +44,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
         ${reuse ? `<button type="button" id="same-people" class="text-button" aria-label="沿用${esc(previousName)}的名单"><span>沿用${esc(previousName)} · ${previous.length} 人</span></button>` : ''}
         ${fixed ? '' : '<button type="button" id="toggle-all" class="text-button"></button>'}
       </div>
+      <div id="split-preview" role="status" aria-atomic="true" hidden></div>
       ${!existing && t.members.length===1 ? '<p class="hint solo">这笔只计给你，之后加入的人不会自动分摊。</p>' : ''}
       ${fixed ? '<p class="hint">这笔旧账没有平分，保留原金额和每人的份额。</p>' : ''}
       <div class="participants">
@@ -61,6 +62,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
   const input = $('#expense-amount');
   const checkboxes = [...form.querySelectorAll('input[name="participant"]')];
   const toggle = $('#toggle-all');
+  const previewNames=$('#split-preview');
   const amount = () => toCents(input.value);
   function calculate() {
     const cents = amount();
@@ -76,7 +78,23 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
     let shares = {};
     try { shares = calculate(); } catch { /* Show validation when saving, not while typing. */ }
     $('#split-count').textContent = `· ${selected.size} 人`;
-    if (toggle) toggle.textContent = selected.size === people.length ? '清空' : '全选';
+    if (toggle) {
+      const all=selected.size===people.length;
+      toggle.textContent=all?'清空':'全选';
+      toggle.setAttribute('aria-label',all?'清空参与名单':'全选参与人');
+      // Show whichever list is shorter. The original checklist stays in order.
+      const included=selected.size<=people.length/2;
+      const visible=people.filter(m=>selected.has(m.id)===included);
+      const summary=all?'':!selected.size?'请至少选一人分摊':
+        (included?'参与':'未参与')+' · '+visible.map(m=>m.id===t.me?'我':m.name).join('、');
+      if (summary!==previewNames.textContent) {
+        previewNames.textContent=summary;
+        previewNames.hidden=!summary;
+        previewNames.scrollTop=0;
+        if (previewNames.scrollHeight>previewNames.clientHeight) previewNames.tabIndex=0;
+        else previewNames.removeAttribute('tabindex');
+      }
+    }
     for (const box of checkboxes) {
       const part = shares[box.value];
       box.closest('.participant').querySelector('.share-value').textContent =
@@ -90,6 +108,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, today, on
       box.checked = ids.has(box.value);
       if (box.checked) selected.add(box.value);
     }
+    form.dispatchEvent(new Event('input',{bubbles:true}));
     preview();
   }
   if (reuse) $('#same-people').onclick=()=>selectPeople(new Set(previous));
