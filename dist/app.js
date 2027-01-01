@@ -31,7 +31,7 @@ let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, i
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose, returnToEditor, modalJourney=null;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
-let refreshQueued=false, reviewedExpense=null;
+let refreshQueued=false, reviewedExpense=null, pageChange=0;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
 const trip = () => state.trips.find(t => t.id === (viewId || state.active));
@@ -866,6 +866,16 @@ function confirmSettlement(index) {
     <small>只记录已完成的转账，不会扣款。</small>`);
 }
 
+// A delayed read started before a return to the foreground or a reconnect
+// cannot authorize a download, clipboard write or system share afterwards.
+async function liveSnapshot(read) {
+  const atStart=pageChange;
+  const value=await read();
+  if (atStart!==pageChange || document.hidden || offline || !profile) {
+    throw new Error('页面或网络状态有变化。请核对当前账号后再试。');
+  }
+  return value;
+}
 function download(name, content, mime) {
   const url=URL.createObjectURL(new Blob([content],{type:mime})), link=document.createElement('a');
   link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -881,7 +891,7 @@ async function completeList() {
 }
 async function exportJSON() {
   if (offline) throw new Error('请联网核对旅程后再备份。');
-  const trips=await completeList();
+  const trips=await liveSnapshot(completeList);
   if (!trips.length) throw new Error('当前账号没有可导出的旅程。');
   const active=trips.some(t=>t.id===state.active)?state.active:trips.at(-1).id;
   const files=exportBackup({version:1,trips,active},{allowParts:true});
@@ -900,7 +910,7 @@ function offerBackupParts(files,snapshot) {
     <p class="hint">恢复时分别导入这些文件即可。不会覆盖其他旅程。</p>`);
   for (const button of document.querySelectorAll('[data-backup-part]')) button.onclick=()=>work(async()=>{
     if (offline) throw new Error('请联网核对旅程后再备份。');
-    const {books}=await request('books');
+    const {books}=await liveSnapshot(()=>request('books'));
     if (!button.isConnected) return;
     if (books.length!==snapshot.length || books.some(({id,revision},i)=>id!==snapshot[i].id || revision!==snapshot[i].revision)) {
       backupModal();
@@ -994,7 +1004,7 @@ function personalBill(id) {
 
 async function currentForCopy(t) {
   if (offline) throw new Error('请联网核对最新账目后再复制。');
-  const fresh=await readTrip(t.id);
+  const fresh=await liveSnapshot(()=>readTrip(t.id));
   if (fresh.sync.revision!==t.sync.revision) {
     if ($('#modal').open) closeModal();
     applyTrip(fresh);
@@ -1306,6 +1316,7 @@ async function deleteAccount() {
     });
 }
 function clearSession(reopenInvite=false) {
+  pageChange++;
   epoch++;
   reviewingExit=null;
   forgetAccount();
@@ -1460,7 +1471,7 @@ async function invitePanel(t,action) {
     // exact key with the server before handing it to the OS or the clipboard.
     try {
       if (offline) throw new Error('请联网后核对邀请。');
-      await verifiedInvite(t.id,key);
+      await liveSnapshot(()=>verifiedInvite(t.id,key));
     } catch(err) {
       if ([401,404].includes(err.status)) throw err;
       invalidateInvite(true);
@@ -1705,9 +1716,9 @@ window.addEventListener('hashchange',()=>{
   }
   else if (screen==='ready') openPendingInvite();
 });
-window.addEventListener('online',()=>{offline=false;uncertain=true;paintConnection();refresh();});
-window.addEventListener('offline',()=>{offline=true;paintConnection();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+window.addEventListener('online',()=>{pageChange++;offline=false;uncertain=true;paintConnection();refresh();});
+window.addEventListener('offline',()=>{pageChange++;offline=true;paintConnection();});
+document.addEventListener('visibilitychange',()=>{pageChange++;if(!document.hidden)refresh();});
 setInterval(refresh,10000);
 takeInvite();
 if (returning) history.replaceState(null,'',location.pathname);
