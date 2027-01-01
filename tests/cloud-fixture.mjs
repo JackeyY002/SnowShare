@@ -131,8 +131,15 @@ export async function run(fn){
   } finally {await stop();}
 }
 export async function latest(p,id) {
-  const response=p.waitForResponse(r=>r.request().method()==='GET'&&r.url()===url+'api/books/'+id&&r.ok());
-  await p.reload(); await p.waitForSelector('#journeys');await ready(p);
+  // An older dialog-close refresh can still answer during reload. Only read
+  // requests that started after the new page committed its navigation.
+  const requests=new Set();
+  const track=req=>{if(req.method()==='GET' && req.url()===url+'api/books/'+id)requests.add(req);};
+  const afterNavigation=frame=>{if(frame===p.mainFrame())p.on('request',track);};
+  p.on('framenavigated',afterNavigation);
+  const response=p.waitForResponse(r=>requests.has(r.request())&&r.ok());
+  try {await p.reload(); await p.waitForSelector('#journeys');await ready(p);}
+  finally {p.off('framenavigated',afterNavigation);p.off('request',track);}
   await click(p,'[data-trip="'+id+'"]');
   await p.waitForSelector('#expenses-region');
   return (await (await response).json()).trip;
