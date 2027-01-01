@@ -570,15 +570,6 @@ async function createBook(others,pending) {
         throw new Error('这趟旅程已不在当前账号中，未重新创建。请返回列表核对。');
       }
     }
-    if (created) {
-      if(!created.sync.owner)throw new Error('无法确认是你创建的旅程，请返回列表核对。');
-      pending.confirmed=true;
-      if(input!==pending.submitted && input!==pending.warned){
-        pending.warned=input;
-        $('#create-trip').textContent='打开已建旅程';
-        throw new Error('「'+created.name+'」已创建。后改的输入尚未保存，请打开原旅程再修改。');
-      }
-    }
   }
   if (!created) {
     if (!name) throw new Error('请填写旅程名称。');
@@ -590,12 +581,28 @@ async function createBook(others,pending) {
     try {
       created=await createTrip({id,name,location:'滑雪',start:day,end:day,currency:'USD',members,me:members[0].id,expenses:[],transfers:[]},pending);
     } catch(err) {
-      if (err.status===401 || !profile || (!pending.confirmed && !err.unknown)) throw err;
-      pending.submitted??=input;
-      edited=true;
-      $('#create-trip').textContent='核对并重试';
-      throw new Error(pending.confirmed?'旅程已创建。请联网后核对并打开。':'还不能确认是否已创建。请保留本页，联网后核对并重试。');
+      if (err.status===401 || !profile) throw err;
+      if (pending.submitted && (err.status===409 || err.status===422)) {
+        // The first request might have landed between the lookup and retry.
+        try {created=await readTrip(id);}
+        catch(readError) {throw readError.status===404?err:readError;}
+      } else {
+        if (!pending.confirmed && !err.unknown) throw err;
+        pending.submitted=true;
+        edited=true;
+        $('#create-trip').textContent='核对并重试';
+        throw new Error(pending.confirmed?'旅程已创建。请联网后核对并打开。':'还不能确认是否已创建。请保留本页，联网后核对并重试。');
+      }
     }
+  }
+  if (!created.sync.owner) throw new Error('无法确认是你创建的旅程，请返回列表核对。');
+  pending.confirmed=true;
+  const saved=JSON.stringify([created.name,...created.members.map(m=>m.name)]);
+  if (input!==saved && pending.warned!==JSON.stringify([input,saved])){
+    pending.submitted=true;
+    pending.warned=JSON.stringify([input,saved]);
+    $('#create-trip').textContent='打开已建旅程';
+    throw new Error('「'+created.name+'」已创建。当前名称或名单与云端不同，请打开原旅程再修改。');
   }
   applyTrip(created);
   closeModal();
@@ -1045,7 +1052,8 @@ $('#modal').addEventListener('close',()=>{
   }
 });
 
-const signOutLink = label => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=%2F">${label}</a>`;
+const returnPath = invited => encodeURIComponent(invited?'/?resume=invite':'/');
+const signOutLink = (label,invited=false) => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=${returnPath(invited)}">${label}</a>`;
 // An invited visitor signs in in a top-level tab. Only a one-use rendezvous
 // name reaches the login redirect. The invitation stays in open page memory.
 const returning=new URL(location.href).searchParams.get('resume');
@@ -1056,7 +1064,7 @@ function stopResume() {
 }
 function loginLink() {
   stopResume();
-  if (!pendingInvite) return '/signin-with-chatgpt?return_to=%2F';
+  if (!pendingInvite) return '/signin-with-chatgpt?return_to='+returnPath(inviteHint);
   const nonce=sessionChannel ? uid() : 'invite';
   if (sessionChannel) {
     const channel=resumeChannel=new BroadcastChannel('resume-'+nonce);
@@ -1118,13 +1126,14 @@ function renderAccount() {
         <div id="account-error" class="storage-warning" role="alert" hidden></div>
         <button class="button primary" type="submit">注册并进入雪伴</button>
       </form>
-      <div class="under-form">${signOutLink('换一个账号登录')}</div>`;
+      <div class="under-form">${signOutLink('换一个账号登录',pendingInvite || inviteHint)}</div>`;
   } else {
     const signIn=loginLink();
     const target=resumeChannel?'_blank':'_top';
     body=`<h1>${pendingInvite?'你收到了一份旅程邀请':'一起滑雪，轻松分账'}</h1>
       <p>${pendingInvite===false?incompleteInvite:pendingInvite?
         '保留此页，登录后选择你的名字。没看到名单？在登录的浏览器里重开原邀请。':
+        inviteHint?'登录后，请在这个浏览器重新打开朋友发来的旅程邀请。':
         '用同一个账号登录，在手机和电脑上查看所有旅程。'}</p>
       <a class="button primary" href="${signIn}" target="${target}" rel="noopener noreferrer">使用 ChatGPT 登录</a>
       <div class="under-form"><span>首次只需再填昵称</span><a class="text-button" href="${signIn}" target="${target}" rel="noopener noreferrer">注册雪伴账号</a></div>`;
@@ -1215,7 +1224,7 @@ async function deleteAccount() {
       notify('雪伴账号已注销');
     });
 }
-function clearSession() {
+function clearSession(reopenInvite=false) {
   epoch++;
   reviewingExit=null;
   forgetAccount();
@@ -1232,7 +1241,7 @@ function clearSession() {
   page='overview';
   stopResume();
   pendingInvite=null;
-  inviteHint=false;
+  inviteHint=reopenInvite;
   hasOld=false;
   screen='login';
   if ($('#modal').open) closeModal();
@@ -1254,10 +1263,16 @@ document.addEventListener('click',e=>{
     clearSession();
   }
 });
+// Hand off only a generic "reopen" hint. Never transfer a key or names to
+// a different account, including after expiry during the first invitation read.
+function expiredSession() {
+  const reopening=!!pendingInvite || !!$('#modal[open] :is(#checking-invite,#join-people,#join-retry)');
+  clearSession(reopening);
+}
 sessionChannel?.addEventListener('message',({data})=>{
-  if (data==='end' || (profile && data?.account && data.account!==profile.account)) clearSession();
+  if (data==='end' || (profile && data?.account && data.account!==profile.account)) expiredSession();
 });
-window.addEventListener('session-ended',clearSession);
+window.addEventListener('session-ended',expiredSession);
 window.addEventListener('pagehide',()=>{clearSession();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 
@@ -1415,12 +1430,12 @@ async function joinInvite(match) {
   const [,id,key]=match;
   const path='join/'+id;
   let newlyJoined=false;
-  openModal('正在核对邀请','', '<p>请稍候…</p>','',id);
+  openModal('正在核对邀请','', '<p id="checking-invite">请稍候…</p>','',id);
   async function showPicker(hint='') {
     const options=await request(path,'GET',undefined,key);
     if (options.joined) return finish();
     openModal(options.members.length?'你是哪一位？':'加入旅程',esc(options.name),`
-      <div class="join-account"><span>当前昵称 · <strong>${esc(profile.nickname)}</strong></span>${signOutLink('换账号')}</div>
+      <div class="join-account"><span>当前昵称 · <strong>${esc(profile.nickname)}</strong></span>${signOutLink('换账号',true)}</div>
       <div class="pick-people" id="join-people">${options.members.map(m=>
         `<button data-join="${m.id}" class="${nicknameKey(m.name)===nicknameKey(profile.nickname)?'matched':''}">${esc(m.name)}</button>`).join('')}</div>
       <p class="hint">${options.members.length?'点自己的名字加入，一起查看和编辑账目。':'现有名字都已被认领。'}若之前有人替你记过账，请先找发起人核对名字，避免重复添加。</p>
