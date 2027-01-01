@@ -1196,7 +1196,13 @@ function personalBill(id) {
   const one=pay.length===1 ? pay[0] : null;
   const counterpart=one ? (one.from===id ? '建议付给 ' + receiptName(one.to) : '由 '+receiptName(one.from)+' 支付') : '';
   const guidance=info.net<0?'按全团余额合并结算，收款人可能与垫付人不同。已转过账请先核对，别重复付款。':'';
-  const statement=[t.name+' · '+m.name+'的账单 · '+t.currency,result+(counterpart?' · '+counterpart:''),...(guidance?[guidance]:[]),...(figures?[figures]:[]),''];
+  const title=receiptName(id)+'的账单';
+  const pending=one?[]:pay.map(p=>receiptName(p.from)+' 还需付给 '+receiptName(p.to)+' '+money(p.amount));
+  const statement=[t.name+' · '+title+' · '+t.currency,result+(counterpart?' · '+counterpart:'')];
+  if(pending.length) statement.push('待结算',...pending);
+  if(guidance) statement.push(guidance);
+  if(figures) statement.push(figures);
+  statement.push('');
   const lines=[], splitLabels=new Map();
   const detail=activity.map(e=>{
     const credit=e.kind==='refund';
@@ -1210,7 +1216,7 @@ function personalBill(id) {
     const extra=e.mode==='weights' && e.shares[id]!=null?' · '+e.values[id]+' 份':'';
     const payer=paid?' · '+(paid<0?'已收退款 ':'已垫 ')+money(Math.abs(paid)):
       ' · '+receiptName(e.payer)+(e.kind==='refund'?'收退款':'垫付');
-    const desc=e.date+' '+e.title+(e.kind==='refund'?'（退款）':'');
+    const desc=e.date+' '+e.title+(credit && e.title!=='退款'?'（退款）':'');
     const split=!Object.hasOwn(e.shares,id) ? (credit?'仅代收':'仅垫付') : credit?'本人抵扣':e.mode==='equal' ? Object.keys(e.shares).length+' 人平分' : '应摊';
     const personal=credit?(split==='仅代收'?'仅代收':'本人抵扣 '+money(Math.abs(share))):'应摊 '+money(share);
     const line=desc+' · '+personal+payer+extra;
@@ -1227,12 +1233,10 @@ function personalBill(id) {
     const hint=label && splitLabels.get(line).size>1?' · '+label:'';
     statement.push(line+hint,...parts.map(part=>'  '+part.label));
   }
-  const payment=p=>receiptName(p.from)+' 支付给 '+receiptName(p.to)+' '+money(p.amount);
-  const records=transfers.map(p=>p.date+' '+payment(p));
+  const records=transfers.map(p=>p.date+' '+receiptName(p.from)+' 支付给 '+receiptName(p.to)+' '+money(p.amount));
   if(records.length) statement.push('','已转账',...records);
-  if(pay.length>1) statement.push('','待结算',...pay.map(payment));
-  openModal(esc(m.name)+'的账单',esc(t.name)+' · '+esc(t.currency),
-    `<div class="personal-summary"><strong>${result}</strong>${one?`<p>${esc(counterpart)}</p>`:pay.map(p=>`<p>${esc(payment(p))}</p>`).join('')}
+  openModal(esc(title),esc(t.name)+' · '+esc(t.currency),
+    `<div class="personal-summary"><strong>${result}</strong>${one?`<p>${esc(counterpart)}</p>`:pending.map(line=>`<p>${esc(line)}</p>`).join('')}
       ${guidance?`<p class="bill-totals">${esc(guidance)}</p>`:''}
       ${figures?`<p class="bill-totals">${esc(figures)}</p>`:''}
       ${t.sync?`<small data-sync-state>${cloudStatus()}</small>`:''}</div>

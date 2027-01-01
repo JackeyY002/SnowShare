@@ -154,10 +154,23 @@ await run(async()=>{
   await at(10);
   const copy=await copyBill(d,people[9]);assert.match(copy,/退款/);assert.match(copy,/10\.00/);
   const absent=await copyBill(a,people[4]);assert(!absent.includes('退款'));
+  const checkOwed=async()=>{
+    const copy=await copyBill(g,people[6]);
+    const settled=payments.slice(count).map(p=>people.indexOf(p.to));
+    const expected=hotel.filter(i=>i!==6 && !settled.includes(i)).map(i=>names[6]+' 还需付给 '+names[i]+' $10.00');
+    const lines=copy.split('\n');
+    assert.deepEqual(lines.filter(row=>row.includes(' 还需付给 ')),expected);
+    if(expected.length) {
+      assert.equal(lines[2],'待结算');assert.deepEqual(lines.slice(3,3+expected.length),expected);
+    } else {assert.equal(lines[1],'已结清');assert(!lines.includes('待结算'));}
+    log('refund sheet remaining payments',expected.length);
+  };
+  await checkOwed();
   await click(a,'[data-settle]');const opened=elapsed();
   await at(11);
   await payment(g);await payment(g);const partial=await latest(h,id);verify(partial,8);
   assert.equal(payments.length,count+2);assert.deepEqual(payments.slice(0,count),firstRound);
+  await checkOwed();
   await at(12);
   await click(a,'#confirm-button');await a.waitForSelector('#form-error.visible');
   assert.match(await a.innerText('#form-error'),/待付款已变化/);await close(a);
@@ -171,5 +184,6 @@ await run(async()=>{
   assert.deepEqual(refunds.map(p=>people.indexOf(p.to)).sort((a,b)=>a-b),[0,1,2,3,7,8,9]);
   await at(14);
   await checkAll(8,empty);for(const p of pages)assert.equal(await p.locator('[data-settle]').count(),0);
+  await checkOwed();
   log('PASS',BUILD_VERSION.label,'12 members, 4 accounts, 244800 gross, 236800 net, both rounds zero',payments.length,hash);
 });

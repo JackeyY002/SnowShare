@@ -25,6 +25,11 @@ await run(async()=>{
   if(!before){
     assert.deepEqual(pair2,['我','昵称「我」']);
     assert(copy.includes('安 支付给 昵称「我」 $7.00'));
+    await click(p,'[data-bill=p2]');await click(p,'#copy-bill');
+    const statement=await p.evaluate(()=>navigator.clipboard.copy);
+    assert(statement.split('\n')[0].includes('昵称「我」的账单'));
+    assert((await p.innerText('#modal')).includes('昵称「我」的账单'));
+    await action(p,'close-modal');
     await click(p,'[data-settle]');assert((await p.innerText('#modal')).includes('昵称「我」'));
   }
   await inspect(p);
