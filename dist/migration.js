@@ -16,7 +16,7 @@ async function verifiedCopy(account, source, trip, me) {
   const id=await copyId(account,source,[trip,me]);
   const stored=await createTrip({...trip,id,me});
   if (!stored.sync.owner || !same(sharedData(stored),trip) || stored.me!==me) {
-    throw new Error('云端核对未完成，原件已保留。');
+    throw Object.assign(new Error('云端核对未完成，原件已保留。'),{copyChanged:stored.sync.owner});
   }
   return stored;
 }
@@ -61,8 +61,8 @@ export async function migrate(account, report, snapshot=legacySnapshot()) {
 
 // A retry of the same file on the same account resumes verified copies. Using
 // a separate namespace keeps imports independent from live and migrated trips.
-export async function restoreBackup(account, backup, accepted) {
-  let active;
+export async function restoreBackup(account, backup, accepted, onConflict) {
+  let active,skipped=0;
   for (const [i,t] of backup.trips.entries()) {
     const data=sharedData(t);
     const trip={...data,name:data.name.slice(0,76)+'（导入）'};
@@ -74,8 +74,16 @@ export async function restoreBackup(account, backup, accepted) {
       if (backup.active===t.id) active=stored.id;
     } catch (err) {
       if (err.status===401) throw err;
+      // Files may contain other, independent trips after a retired or edited
+      // copy. Preserve that copy, report it, and continue only for this case.
+      if (onConflict && (err.status===409 || err.copyChanged)) {
+        skipped++;
+        onConflict(i+1,t.name);
+        continue;
+      }
       const why=err.status===409 ? '已有副本已修改或删除，未覆盖。' : err.message;
-      throw new Error('已核对 '+i+' 趟，还有 '+(backup.trips.length-i)+' 趟待处理。第 '+(i+1)+' 趟「'+t.name+'」'+why+' 可用原文件重试。');
+      const skip=skipped?'跳过 '+skipped+' 趟已变更的副本，':'';
+      throw new Error('已核对 '+(i-skipped)+' 趟，'+skip+'还有 '+(backup.trips.length-i)+' 趟待处理。第 '+(i+1)+' 趟「'+t.name+'」'+why+' 可用原文件重试。');
     }
   }
   return active;
