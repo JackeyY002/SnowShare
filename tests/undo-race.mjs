@@ -1,0 +1,111 @@
+// Two different registered accounts, including a stale request from before
+// the remove/restore cycle and a draft started while a charge was absent.
+import {execFileSync} from 'node:child_process';
+import {run,assert,url,click,action,device,register,modalClosed,expense,ready,bookId,latest,
+  net,inspect,fit,shot,close} from './cloud-fixture.mjs';
+import {allocate,demoState,total} from '../dist/ledger.js';
+import {seedBooks} from './seed-books.mjs';
+import {BUILD_VERSION} from '../dist/version.js';
+const before=BUILD_VERSION.version==='2.7.0';
+const base=demoState().trips[0],members=base.members.slice(0,4).map((m,i)=>({...m,name:['安','博','晨','丁'][i]}));
+const row=(id,person)=>({...base.expenses[0],amount:1800,payer:'p1',id,date:'2026-12-31',
+  title:'支出',shares:allocate(1800,['p1',person]),note:''});
+const expenses=[row('first','p2'),row('second','p3')];
+const remove=async p=>{
+  await click(p,'[data-edit-expense=second]');await click(p,'[data-delete-expense]');await click(p,'#confirm-button');
+  await modalClosed(p);await ready(p);
+};
+const undo='#restore-expense';
+await run(async()=>{
+  for(const mode of ['after','stale','two','withdraw','switch','old-sync','large']){
+    const user='ann-'+mode;
+    const api=await seedBooks(user,1,{...base,members,expenses});
+    const a=await device(user,390),b=await device('bo-'+mode,320);
+    await a.goto(url);await a.waitForSelector('.journey');const id=await bookId(a);
+    const read=async()=>(await api('books/'+id)).trip;
+    await click(a,'.journey');await action(a,'share');await click(a,'#start-share');
+    const link=await a.inputValue('#invite-link');await close(a);
+    if(mode==='old-sync'){
+      const body=execFileSync('git',['show','db987bea882ef2f749d633738d9b9360eea90a30:dist/sync.js']);
+      await b.route('**/sync.js',r=>r.fulfill({contentType:'text/javascript',body}));
+    }
+    await b.clock.setFixedTime(new Date('2027-01-01T16:30:00Z'));
+    await b.goto(link);await register(b,'博');await b.getByRole('button',{name:'博',exact:true}).click();
+    await b.waitForSelector('#expenses-region');await latest(a,id);
+    if(mode==='large'){
+      await b.setViewportSize({width:320,height:440});await b.evaluate(()=>document.documentElement.style.fontSize='200%');
+    }
+    if(['withdraw','switch','old-sync','large'].includes(mode)){
+      await remove(b);
+      if(mode==='old-sync'){
+        assert.equal(await b.locator(undo).count(),0);console.log('PASS no unsafe action with old sync module');
+      }else{
+        await b.waitForSelector(undo);
+        if(mode==='large'){
+          await b.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          const visible=await b.evaluate(()=>{
+            const t=document.querySelector('#restore-expense').getBoundingClientRect();
+            const f=document.querySelector('.add-zone').getBoundingClientRect();
+            return t.top>=0 && t.bottom<=f.top+1;
+          });
+          await fit(b);await shot(b,'short-undo');console.log('large text control above fixed dock',visible);
+          if(!before){
+            assert(visible);assert(!await b.isVisible('#toast.visible'));
+            assert.match(await b.innerText('#removed-expense'),/12-31.*晨/);
+          }
+        }else{
+          await b.route('**/api/books',r=>r.abort());
+          if(mode==='withdraw'){
+            await latest(a,id);await action(a,'manage-members');await click(a,'[data-revoke=p2]');await click(a,'#confirm-binding');
+            await a.waitForSelector('#my-identity');await close(a);
+          }else await b.context().setExtraHTTPHeaders({'x-fixture':'changed-person'});
+          await click(b,undo);await b.waitForSelector(undo,{state:'hidden'});
+          await b.waitForFunction(()=>!document.body.innerText.includes('雪季 1'));
+          console.log('PASS access no longer grants recovery',mode);
+        }
+      }
+      assert.deepEqual((await read()).expenses,[expenses[0]]);
+    }else{
+      let release,submitted,blocked;
+      if(mode==='stale'){
+        const hold=new Promise(done=>release=done),started=new Promise(done=>submitted=done);
+        await b.route('**/api/books/*',async r=>{
+          if(r.request().method()!=='PUT')return r.fallback();
+          submitted();await hold;return r.fallback();
+        });
+        await click(b,'[data-edit-expense=second]');await click(b,'[data-delete-expense]');
+        blocked=click(b,'#confirm-button');await started;
+      }
+      await remove(a);await a.waitForSelector(undo);
+      const gap=await read();assert.deepEqual(gap.expenses,[expenses[0]]);
+      if(mode!=='stale'){
+        await latest(b,id);await expense(b,'18','',0,[0,2]);
+      }
+      await click(a,undo);await a.waitForSelector(undo,{state:'hidden'});
+      const restored=await read();assert.deepEqual(restored.expenses,expenses);
+      if(mode==='stale'){
+        release();await blocked;await ready(b);
+        const t=await read();
+        console.log('delayed delete after undo',total(t),t.expenses.map(r=>r.id));
+        if(before)assert.equal(total(t),1800);
+        else {
+          await b.waitForSelector('#form-error.visible');assert.match(await b.innerText('#form-error'),/核对/);
+          assert.deepEqual(t.expenses,expenses);assert.equal(t.sync.revision,restored.sync.revision);
+        }
+      }else{
+        await click(b,'.save-expense');
+        const asked=await b.isVisible('#compare-existing');
+        console.log('next day re-entry after undo',mode,'asked',asked,'net cents',total(await read()));
+        if(before){assert(!asked);assert.equal(total(await read()),5400);}
+        else {
+          assert(asked);assert.match(await b.innerText('.compare-rows'),/2026-12-31[\s\S]*2027-01-01/);
+          await click(b,mode==='two'?'#compare-both':'#compare-existing');await modalClosed(b);
+          const t=await read();assert.deepEqual(t.expenses.slice(0,2),expenses);
+          assert.equal(total(t),mode==='two'?5400:3600);
+          await net(b,mode==='two'?[2700,-900,-1800,0]:[1800,-900,-900,0]);
+        }
+      }
+    }
+    for(const p of [a,b]){await inspect(p);await p.context().close();}
+  }
+});

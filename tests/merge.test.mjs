@@ -111,7 +111,7 @@ test('第一笔已有共同 ID，只有双方各自登记的第二笔等额付�
   assert.deepEqual(settlementPlan({ ...base, transfers: once }), []);
 });
 
-test('仅在同日、同金额、同付款人且逐人份额相同的并发新增中核对默认标题与规范化名称',()=>{
+test('同日或相邻日、同金额、同付款人且逐人份额相同的并发新增核对默认标题与规范化名称',()=>{
   const {base}=installments();
   const origin=base.expenses[0];
   const newRow=title=>({...origin,title,id:randomUUID()});
@@ -121,6 +121,13 @@ test('仅在同日、同金额、同付款人且逐人份额相同的并发新�
     const result=mergeTrip(base,book(mine),book(other));
     assert.equal(result.counterpart.id,other.id);assert.deepEqual(result.repeatedExpenses,[mine]);
     assert.deepEqual(result.conflicts,['疑似重复支出']);
+    for(const date of ['2026-12-28','2026-12-30']){
+      const parallel={...other,date};
+      assert.equal(mergeTrip(base,book(mine),book(parallel)).counterpart.id,other.id);
+      // If the other ticket already existed when the form opened, a new
+      // genuine charge on this day is still a routine addition.
+      assert.deepEqual(mergeTrip(book(parallel),book(parallel,mine),book(parallel)).conflicts,[]);
+    }
     assert(!mergeTrip(base,book(mine),book({...other,date:base.end})).conflicts.length);
     assert(!mergeTrip(base,book(mine),book({...other,kind:'refund'})).conflicts.length);
     assert(!mergeTrip(base,book(mine),book({...other,payer:base.members[1].id})).conflicts.length);
