@@ -137,7 +137,7 @@ function checkCompared(base,remote,{field,row,input}) {
   if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
   verifyPeople(base,input,remote);
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
-    throw new Error('核对期间原记录已变更或撤销。本次未记入，请核对最新账目。');
+    throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
   }
 }
 

@@ -408,14 +408,17 @@ function expenseModal(id) {
         if(index<0) current.expenses.push(expense);
         else current.expenses[index]=expense;
       });
+      const reference=intent.comparison && !intent.comparison.keep?intent.comparison.row.id:expense.id;
+      const present=checking && trip().expenses.some(e=>e.id===reference);
       closeModal();
-      if (!existing) setPage('overview');
+      if (!existing || present) setPage('overview');
       if (checking) {
-        const button=$('.expense-row[data-edit-expense="'+CSS.escape(expense.id)+'"]');
-        if(!button) {
+        if(!present) {
           notify('已核对，这笔支出已不存在。没有重新记入。');
           return;
         }
+        const button=$('.expense-row[data-edit-expense="'+CSS.escape(reference)+'"]');
+        if(!button)return;
         button.dataset.reconciled='true';
         const tag=document.createElement('small');
         tag.textContent='刚核对';
