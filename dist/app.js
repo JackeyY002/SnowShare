@@ -1,6 +1,6 @@
 import { BUILD_VERSION } from './version.js';
 import { openEntry } from './entry.js';
-import { total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
+import { validateState, total, signed, splitNames, uid, toCents, allocate, balances, settlementPlan, validDate } from './ledger.js';
 
 import { hasLegacy, legacySnapshot, readBackup, exportBackup } from './storage.js';
 import { nicknameKey } from './shared.js';
@@ -600,6 +600,14 @@ function confirmBinding(member,action) {
     catch(err) {
       if (err.status===401 || err.status===404) throw err;
     }
+    if (fresh && result==='unknown' && fresh.sync.revision===t.sync.revision) {
+      // Even a late original request cannot affect a successor. Do not repeat
+      // it automatically or use a newer revision in its place.
+      applyTrip(fresh);
+      manageMembers();
+      formError('刚核对时名单仍未变化。上次请求可能延迟，请确认当前名字后再操作。');
+      return;
+    }
     if (!fresh || (result!=='stale' && fresh.sync.revision<=t.sync.revision)) {
       uncertain=true;paintConnection();
       openModal('结果待核对',esc(t.name),
@@ -618,7 +626,7 @@ function confirmBinding(member,action) {
     const current=fresh.members.find(m=>m.id===member);
     if (revoke) {
       manageMembers();
-      const detail=result==='confirmed'?'原邀请已失效。请从「邀请」获取新链接。':'操作响应中断，请从「邀请」核对当前链接。';
+      const detail=result==='confirmed'?'原邀请已失效。请从「邀请」获取新链接。':'未能确认已收回访问。对方可能换了名字，仍有访问权。请核对其他已认领名字和当前邀请。';
       const status=document.createElement('p');
       status.className='storage-warning';
       status.setAttribute('role','status');
@@ -1154,6 +1162,14 @@ function manageSharing() {
   openModal('邀请朋友',esc(t.name),'<p>正在获取邀请…</p>');
   work(()=>invitePanel(t,'invite'));
 }
+// Verify the explicit response here. A 2.0 client module can still be
+// finishing an upgrade and its readTrip() does not verify invitations.
+async function verifiedInvite(id,key) {
+  const {trip,inviteValid}=await request('books/'+id,'GET',undefined,key);
+  if (inviteValid!==true || trip?.id!==id || !trip.sync.owner) throw new Error('邀请不可用，请更新页面。');
+  validateState({version:1,active:id,trips:[trip]});
+  return trip;
+}
 function invalidateInvite(shared) {
   const input=$('#invite-link');
   if (!input) return;
@@ -1178,7 +1194,7 @@ async function invitePanel(t,action) {
   try {
     ({key}=await changeTrip(t,action));
     if (!key) throw new Error('邀请不可用。');
-    fresh=await readTrip(t.id,key);
+    fresh=await verifiedInvite(t.id,key);
   } catch(err) {
     if ([401,404].includes(err.status)) throw err;
     openModal('请核对当前邀请',esc(t.name),
@@ -1203,7 +1219,7 @@ async function invitePanel(t,action) {
     // exact key with the server before handing it to the OS or the clipboard.
     try {
       if (offline) throw new Error('请联网后核对邀请。');
-      await readTrip(t.id,key);
+      await verifiedInvite(t.id,key);
     } catch(err) {
       if ([401,404].includes(err.status)) throw err;
       invalidateInvite(true);

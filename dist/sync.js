@@ -59,14 +59,13 @@ export async function request(path, method='GET', data, key, writeId) {
   return payload;
 }
 
-async function snapshot(id, writeId, inviteKey) {
-  const {trip,applied,inviteValid} = await request('books/'+id,'GET',undefined,inviteKey,writeId);
-  if (inviteKey && inviteValid!==true) throw new Error('邀请已变化，请重新获取。');
+async function snapshot(id, writeId) {
+  const {trip,applied} = await request('books/'+id,'GET',undefined,undefined,writeId);
   if (trip.id!==id) throw new Error('旅程不一致，请重新加载。');
   validateState({version:1,active:id,trips:[trip]});
   return {trip,applied};
 }
-export async function readTrip(id,inviteKey) { return (await snapshot(id,undefined,inviteKey)).trip; }
+export async function readTrip(id) { return (await snapshot(id)).trip; }
 // The index is authoritative for access. A slow or removed trip must not
 // discard edits in an unrelated one. Only load details for the visible page.
 export async function directory(previous, {limit=Infinity,focus=null,strict=false}={}) {
