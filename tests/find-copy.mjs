@@ -24,7 +24,7 @@ async function copy(p){
   await click(p,'#copy-bill');await p.waitForSelector('#personal-copy');
   assert.equal(textOnly(await p.inputValue('#personal-copy')),textOnly(statement));
   assert(!/私下昵称|其他人的支出|私人备注|@|https?:|join=|p[1-6]|three|four|absent|器材|480\.00|498\.00|288\.00/.test(statement));
-  await shot(p,'personal-copy-'+details(statement).length);
+  await shot(p,'personal-copy-'+details(statement).length+'-'+p.viewportSize().width);
   await close(p);await click(p,'[data-page=overview]');
   return statement;
 }
@@ -60,5 +60,16 @@ await run(async()=>{
   assert(lines2[4].includes('$18.01') && lines2[4].includes('应摊 $6.00'));
   assert(!lines2[2].includes('整笔') && !lines2[3].includes('整笔') && !lines2[5].includes('整笔'));
   assert(otherCopy.includes('油费'));await inspect(b);
+  const pair=[original[0],special,original[2],...other];
+  await seedBooks('private',1,{...demo,members,expenses:pair});
+  const c=await device('private',360);await c.goto(url);await c.waitForSelector('.journey');await click(c,'.journey');
+  const [equalLine,privateLine]=details(await copy(c));
+  console.log('equal and custom with matching shares identical',equalLine===privateLine);
+  if(BUILD_VERSION.version==='2.6.2')assert.equal(equalLine,privateLine);
+  else {
+    assert(equalLine.includes('整笔 $18.00') && !privateLine.includes('整笔'));
+    await click(c,'#find-expenses');assert.deepEqual(await lookup(c,'博 $18.00'),['three']);
+  }
+  await inspect(c);
   console.log('PASS two exact original charges, only one title edited, same fallback text, item and custom privacy');
 });
