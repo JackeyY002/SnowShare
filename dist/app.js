@@ -66,13 +66,29 @@ function notify(message) {
   $('#toast').textContent = message; $('#toast').classList.add('visible');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3600);
 }
+// A retry must submit the exact original ticket, including its image token.
+// Leave preview and scrolling available. Restore only controls locked here.
+function lockPendingEntry() {
+  const form=$('#modal[open] #expense-form');
+  if (!form) return;
+  for (const el of form.querySelectorAll('input,textarea,select,button:not(#view-photo,#photo-preview)')) {
+    const property=el.matches('textarea,input:not([type=checkbox],[type=file],[type=radio])')?'readOnly':'disabled';
+    if (intent.pending && !el[property]) {
+      el.dataset.waiting=property;
+      el[property]=true;
+    } else if (!intent.pending && el.dataset.waiting) {
+      el[property]=false;
+      delete el.dataset.waiting;
+    }
+  }
+}
 // This request can no longer be verified. Keep the amount and shares
 // available for inspection until the user chooses to close the dialog.
 function endRetry() {
   intent.receiptExpired=true;
   $('#edit-warning').hidden=true;
-  for (const el of document.querySelectorAll('#modal .modal-body :is(input, select, button)')) {
-    if (el.tagName==='INPUT' && el.type!=='checkbox') el.readOnly=true;
+  for (const el of document.querySelectorAll('#modal .modal-body :is(input, textarea, select, button)')) {
+    if (el.matches('textarea,input:not([type=checkbox],[type=file])')) el.readOnly=true;
     else el.disabled=true;
   }
   const footer=$('#modal .modal-foot');
@@ -87,6 +103,7 @@ function showFailure(err) {
     notify('这趟旅程已删除或不再共享');
     return;
   }
+  lockPendingEntry();
   if (intent.pending) {
     uncertain=true;
     paintConnection();
@@ -267,8 +284,9 @@ function splitHints(t) {
   const groups=new Map(),hints=new Map();
   for (const e of t.expenses) {
     const refund=e.kind==='refund';
-    // Untitled expenses still need the roster even for someone who sat out.
-    const share=refund || e.title!=='支出' ? e.shares[t.me] : null;
+    // Same receipt label and amount can describe two different cars.
+    // A passenger on just one still needs to know which car was the other.
+    const share=refund ? e.shares[t.me] : null;
     const key=JSON.stringify([e.date,refund,e.title,e.payer,e.amount,Object.keys(e.shares).length,share]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(e);
@@ -570,7 +588,7 @@ window.addEventListener('beforeunload',event=>{
   event.preventDefault();
   event.returnValue=true;
 });
-function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.toggleAttribute('data-roster',!!error.roster); el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
+function formError(error) { const el=$('#form-error'); if (el && $('#modal').open) { el.textContent=error.message || error; el.toggleAttribute('data-roster',!!error.roster); el.toggleAttribute('data-photo',!!error.photoRetry); el.classList.add('visible'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); } else notify(error.message || error); }
 
 function hasOtherCredits(t,row) {
   return row?.refundOf && t.expenses.some(e=>e.refundOf===row.refundOf && e.id!==row.id);
@@ -626,7 +644,7 @@ function expenseModal(id,refundOf) {
       if (present) reviewedExpense={book:viewId,me:trip().me,row:present};
       const ignoredExtras=kept && (attachment?.blob || expense.note);
       const saved=trip().expenses.find(e=>e.id===expense.id);
-      const changedPhoto=!kept && expense.photo && saved?.photo!==expense.photo;
+      const changedPhoto=!kept && (expense.photo || attachment?.remove) && saved?.photo!==expense.photo;
       closeModal();
       if (ignoredExtras) notify('只保留已有记录。本次备注和小票未添加。');
       else if (changedPhoto && saved) notify('账目已更新，请重新打开这笔账核对小票。');
@@ -1094,6 +1112,11 @@ function offerRestore(row,index,revision,hint,changes,blob) {
         if (target && !target.hidden) target.focus();
       }
     } catch (err) {
+      if (blob && !operation.pending && err.photoRetry && panel.isConnected) {
+        panel.querySelector('span').textContent='小票上传失败，尚未恢复';
+        button.textContent='重试撤销';
+        return;
+      }
       if (!operation.pending || err.receiptExpired || err.status===401 || err.status===404) {
         panel.remove();
         throw err;
