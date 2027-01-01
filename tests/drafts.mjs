@@ -54,11 +54,29 @@ await run(async()=>{
   await fit(p);await shot(p,'phone-home');
   await p.evaluate(()=>document.documentElement.style.fontSize='200%');
   await fit(p);await shot(p,'phone-large-home');
+  assert.equal(await p.getAttribute('.profile-button','aria-label'),'我的账号，安');
+  const oneLine=n=>n.clientHeight<=parseFloat(getComputedStyle(n).lineHeight)+1;
+  assert(await p.locator('.brand').evaluate(oneLine));
   await click(p,'.journey');await fit(p);
+  await shot(p,'phone-large-ledger');
+  await click(p,'[data-page=settlements]');await fit(p);await shot(p,'phone-large-balance');
   await action(p,'add-expense');await fit(p);await shot(p,'phone-large-form');
+  assert(await p.locator('.payer-row label').evaluate(oneLine));
+  assert.match(await p.innerText('#same-people'),/11 人/);
+  assert(await p.locator('#same-people').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
   await p.setViewportSize({width:320,height:440});
   await fit(p);await p.fill('#expense-amount','44');await shot(p,'phone-keyboard');
+  assert.match(await p.innerText('.save-expense'),/12 人/);
+  await click(p,'#same-people');
+  assert.match(await p.innerText('.save-expense'),/11 人/);
+  await click(p,'#toggle-all');
+  assert.match(await p.innerText('.save-expense'),/12 人/);
+  await click(p,'#toggle-all');
+  assert.match(await p.innerText('.save-expense'),/0 人/);
+  await click(p,'.save-expense');
+  assert.match(await p.innerText('#form-error'),/选至少一人/);
   await p.context().close();
+  console.log('PASS 200% type on 320px, 440px keyboard, accessible account and 12/11/12/0 live participant counts');
   console.log('PASS clear selection, attendee summary, delete cancel by button, Escape and outside, same draft and focus, undo details');
 
   // Verify the same trip after a fresh desktop sign-in.
