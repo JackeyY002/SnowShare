@@ -10,7 +10,7 @@ export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 export function serialize(state) {
   const json = JSON.stringify(validateState(state));
   if (new Blob([json]).size > MAX_BACKUP_BYTES) {
-    throw new Error('账本超过 24 MB，请先导出备份，再整理已结清的行程。');
+    throw new Error('单份备份不能超过 24 MB，请按旅程分开保存。');
   }
   return json;
 }
@@ -30,8 +30,33 @@ function offlineCopy(t) {
   return {id:t.id,me:t.me,...sharedData(t)};
 }
 
-export function exportBackup(state) {
-  return serialize({ version:1, active:state.active, trips:state.trips.map(offlineCopy) });
+export function exportBackup(state,{allowParts=false}={}) {
+  const copy={version:1,active:state.active,trips:state.trips.map(offlineCopy)};
+  if (!allowParts) return serialize(copy);
+  // Respect the import size limit in UTF-8. Keep complete trips together,
+  // including their identities, odd cents, refunds and settlement history.
+  validateState(copy);
+  const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  const files=[];
+  let batch=[],active,used=0;
+  function finish() {
+    files.push({count:batch.length,json:JSON.stringify({version:1,active,trips:batch})});
+    batch=[];used=0;active=null;
+  }
+  for (const trip of copy.trips) {
+    const n=bytes(trip);
+    const selected=active===copy.active?active:trip.id;
+    const overhead=bytes({version:1,active:selected,trips:[]});
+    if (batch.length && used+n+batch.length+overhead>MAX_BACKUP_BYTES) finish();
+    if (!batch.length && n+bytes({version:1,active:trip.id,trips:[]})>MAX_BACKUP_BYTES) {
+      throw new Error('单趟旅程超过 24 MB，无法生成可导入的备份。');
+    }
+    active=active===copy.active?active:trip.id;
+    batch.push(trip);
+    used+=n;
+  }
+  if (batch.length) finish();
+  return files;
 }
 
 export function planImport(current, parsed, recovery) {
