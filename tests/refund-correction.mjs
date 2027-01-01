@@ -7,7 +7,7 @@ const before=BUILD_VERSION.version==='2.7.17';
 const edit=(p,id)=>click(p,'[data-edit-expense="'+id+'"]');
 const remove=(p,id)=>click(p,'[data-delete-expense="'+id+'"]');
 await run(async()=>{
-  for(const mode of before?['two','three']:['two','three','paid','settled','overlap','retry']){
+  for(const mode of before?['two','three']:['two','three','paid','settled','overlap','lost','unsent']){
     const three=mode==='three',paid=mode==='paid';
     const p=await device('owner-'+mode,320),q=await device('friend-'+mode,390);
     await p.goto(url);await register(p,'安');await newBook(p,'原单退了两次',three?'博、晨':'博');
@@ -43,9 +43,10 @@ await run(async()=>{
       assert(!(await p.isVisible(undo)));console.log('PASS concurrent recipient edit retained, no deletion');
     }else{
       let attempts=0;
-      if(mode==='retry')await p.route('**/api/books/*',async r=>{
+      if(mode==='lost'||mode==='unsent')await p.route('**/api/books/*',async r=>{
         if(r.request().method()!=='PUT'||++attempts!==2)return r.fallback();
-        const response=await r.fetch();assert(response.ok());return r.abort();
+        if(mode==='lost')assert((await r.fetch()).ok());
+        return r.abort();
       });
       await click(p,'#confirm-button');await modalClosed(p);await p.waitForSelector(undo);
       const result=await latest(q,id),remaining=result.expenses[1];
@@ -66,9 +67,15 @@ await run(async()=>{
         await shot(q,'refund-'+mode);
       }
       await click(p,undo);
-      if(mode==='retry'){
-        await p.waitForSelector('#restore-expense:text("核对撤销")');await click(p,undo);assert.equal(attempts,2);
+      if(mode==='unsent'){
+        await p.waitForSelector('#restore-expense:text("核对撤销")');await click(p,undo);assert.equal(attempts,3);
       }
+      if(mode==='lost'){
+        // The next foreground read sees the accepted request without a retry.
+        await p.waitForSelector('.expense-row[data-edit-expense="'+first.id+'"]');
+        assert.equal(attempts,2);
+      }
+      await p.waitForSelector(undo,{state:'hidden'});
       const restored=await latest(q,id);
       assert.deepEqual(restored.expenses,initial.expenses);assert.deepEqual(restored.transfers,initial.transfers);
       assert.equal(restored.sync.revision,initial.sync.revision+2);
