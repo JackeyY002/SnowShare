@@ -1089,7 +1089,8 @@ $('#modal').addEventListener('close',()=>{
 });
 
 const returnPath = invited => encodeURIComponent(invited?'/?resume=invite':'/');
-const signOutLink = (label,invited=false) => `<a class="text-button logout" target="_top" href="/signout-with-chatgpt?return_to=${returnPath(invited)}">${label}</a>`;
+const signOutPath = invited => '/signout-with-chatgpt?return_to='+returnPath(invited);
+const signOutLink = (label,invited=false) => `<a class="text-button logout" target="_top" href="${signOutPath(invited)}">${label}</a>`;
 // An invited visitor signs in in a top-level tab. Only a one-use rendezvous
 // name reaches the login redirect. The invitation stays in open page memory.
 const returning=new URL(location.href).searchParams.get('resume');
@@ -1654,7 +1655,10 @@ async function boot() {
 window.addEventListener('hashchange',()=>{
   if (!takeInvite()) return;
   if (screen==='login') renderAccount();
-  else if (screen==='register') $('#registration-hint').textContent=registrationHint();
+  else if (screen==='register') {
+    $('#registration-hint').textContent=registrationHint();
+    $('a.logout').href=signOutPath(true);
+  }
   else if (screen==='ready') openPendingInvite();
 });
 window.addEventListener('online',()=>{offline=false;uncertain=true;paintConnection();refresh();});

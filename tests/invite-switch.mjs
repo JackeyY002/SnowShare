@@ -13,24 +13,32 @@ await run(async()=>{
   await returning.goto(url);await register(returning,'新号');await newBook(returning,'我已有的旅程');
   await host.goto(url);await register(host,'队长');await newBook(host,'名单隐私','同车人');
   await action(host,'share');await click(host,'#start-share');const link=await host.inputValue('#invite-link');await close(host);
-  for(const mode of ['picker','registration','expired','ordinary']){
+  for(const mode of ['picker','registration','expired','ordinary','mid-signup']){
     const user='former-'+mode;
     const p=await device(user,390);
     let joins=0;
     p.on('request',r=>{if(r.url().startsWith(url+'api/join/') && r.method()==='POST')joins++;});
-    if(mode!=='registration'){
+    if(mode==='mid-signup'){
+      await p.goto(url);await p.fill('#register-name','旧号');
+    }else if(mode!=='registration'){
       await p.goto(url);await register(p,'旧号');
     }
     if(mode==='ordinary')await action(p,'account');
     else {
       if(mode==='expired')await p.route('**/api/join/*',r=>r.fulfill({status:401,body:''}),{times:1});
       await p.goto(link);
-      await p.waitForSelector(mode==='expired'?'a.button':mode==='registration'?'#register-name':'#join-people');
+      await p.waitForSelector(mode==='expired'?'a.button':['registration','mid-signup'].includes(mode)?'#register-name':'#join-people');
     }
     const shouldHint=mode!=='ordinary'&&!before;
     if(mode!=='expired'){
+      if(mode==='mid-signup'){
+        await p.waitForFunction(()=>location.hash==='');
+        assert.equal(await p.inputValue('#register-name'),'旧号');
+        assert.match(await p.innerText('#registration-hint'),/加入旅程/);
+      }
       const out=new URL(await p.getAttribute('a.logout','href'),url);
       const next=out.searchParams.get('return_to');
+      if(mode==='mid-signup')console.log('nickname preserved, return hint',next==='/?resume=invite');
       assert.equal(next,shouldHint?'/?resume=invite':'/');
       assert(!out.href.includes(link.split('#join=')[1]));
       await p.locator('a.logout').click();

@@ -5,7 +5,7 @@ import {assert,run,url,device,action,click,register,newBook,expense,save,close,
   inspect,latest,bookId,fit,shot,net,modalClosed,ready} from './cloud-fixture.mjs';
 const before=BUILD_VERSION.version==='2.2.7';
 await run(async()=>{
-  for(const choice of (before?['same']:['same','both','edit','retry','different'])){
+  for(const choice of (before?['same']:['same','both','edit','retry','retry-both','different'])){
     const a=await device('host-'+choice,390),b=await device('payer-'+choice,320);
     await a.goto(url);await register(a,'安');await newBook(a,'两辆车','博、晨');
     await action(a,'share');await click(a,'#start-share');
@@ -31,14 +31,15 @@ await run(async()=>{
         assert.equal(await b.inputValue('#expense-payer'),first.payer);
         assert.equal(await b.locator('input[name=participant]:checked').count(),3);
         await b.fill('#expense-title','返程高速');await save(b);
-      }else if(choice==='retry'){
+      }else if(choice.startsWith('retry')){
         await b.context().setOffline(true);await click(b,'#compare-existing');
         await b.waitForSelector('#form-error.visible');assert.equal(await b.inputValue('#expense-amount'),'84.01');
-        await b.context().setOffline(false);await save(b);
+        await b.context().setOffline(false);await click(b,'.save-expense');
+        await b.waitForSelector('#compare-existing');await click(b,choice==='retry'?'#compare-existing':'#compare-both');
       }else await click(b,choice==='same'?'#compare-existing':'#compare-both');
     }
     await modalClosed(b);await ready(b);
-    const two=before||['both','different','edit'].includes(choice);
+    const two=before||['both','different','edit','retry-both'].includes(choice);
     for(const p of [a,b]){
       const t=await latest(p,id);
       assert.deepEqual(t.expenses[0],first);

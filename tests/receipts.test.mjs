@@ -229,3 +229,33 @@ for (const key of ['expenses','transfers']) for(const action of ['remove','repla
     assert.equal(prompts,1);
   });
 }
+
+for(const key of ['expenses','transfers'])for(const path of ['back-cancelled','back-same','third','both-third','unrelated']){
+  test(key+' on-screen comparison: '+path,async t=>{
+    const {base,write,expense,payment,flags}=await setup(t);
+    const local=key==='expenses'?expense:payment;
+    const twin={...local,id:uid()},input={...base,[key]:[local]},intent={};
+    await write(trip=>trip[key].push(twin));
+    let seen;
+    const submit=()=>saveTrip(base,input,intent,true);
+    await assert.rejects(submit,e=>(seen=e.comparison)?.row.id===twin.id);
+    if(!path.startsWith('back'))intent.comparison={...seen,keep:path==='both-third'};
+    if(path==='back-cancelled')await write(t=>t[key]=[]);
+    if(path.endsWith('third'))await write(t=>t[key].push({...local,id:uid()}));
+    const attempts=flags.attempts;
+    if(path==='back-same'){
+      await assert.rejects(submit,e=>e.comparison?.row.id===twin.id);
+      assert.equal(flags.attempts,attempts,'no PUT to reopen a choice');
+    }else if(path==='unrelated'){
+      await write(t=>t.name='雪友周末');
+      const fresh=await submit();
+      assert.equal(fresh.name,'雪友周末');assert.deepEqual(fresh[key],[twin]);
+    }else{
+      await assert.rejects(submit,/撤销|相似记录|重新核对/);
+      const actual=(await readTrip(base.id))[key];
+      assert.equal(actual.length,path==='back-cancelled'?0:2);
+      assert(!actual.some(item=>item.id===local.id));
+      if(path!=='both-third')assert.equal(flags.attempts,attempts);
+    }
+  });
+}
