@@ -33,7 +33,7 @@ let visibleCount=pageSize, knownIds=new Set(), missed=new Set(), indexedAt=-1, i
 let page='overview', expenseDraft=null, toastTimer, viewId=null;
 let intent={}, edited=false, focusAfterClose, returnToEditor, modalJourney=null;
 let saving=false, loading=false, epoch=0, offline=!navigator.onLine, uncertain=false;
-let refreshQueued=false, reviewedExpense=null, pageChange=0;
+let refreshQueued=false, reviewedExpense=null, pageChange=0, verifyExitReturn=false;
 let lastRead=0, nextWelcomeCheck=0;
 let hasOld=false, screen='loading', message='';
 const sessionChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('snowshare-session') : null;
@@ -457,6 +457,12 @@ function render(resetFind=false) {
       reviewedExpense.book!==viewId || reviewedExpense.me!==t?.me ||
       !same(reviewedExpense.row,t.expenses.find(e=>e.id===reviewedExpense.row.id)))) reviewedExpense=null;
   if (screen!=='ready') { renderAccount(); return; }
+  if (verifyExitReturn) {
+    $('#app').innerHTML=`<main id="main" class="home auth">${brand()}
+      <section class="new-book welcome-body"><p role="status">联网核对当前账号后即可查看旅程。</p>
+      <button class="button primary" data-action="refresh-books">重新核对</button></section></main>`;
+    return;
+  }
   if (!viewId || !t) {
     viewId=null;
     reviewingExit=null;
@@ -1334,7 +1340,7 @@ const actions={
   help:helpModal,
   migrate:migrationModal,
   retry:()=>work(boot),
-  'refresh-books':()=>work(loadHome),
+  'refresh-books':()=>verifyExitReturn?refresh():work(loadHome),
   'older-trips':()=>work(async()=>{
     visibleCount+=pageSize;
     await loadHome();
@@ -1443,7 +1449,7 @@ $('#modal').addEventListener('close',()=>{
           $('.expense-row:not([hidden])') || $('#find-expenses');
         target?.scrollIntoView({block:'nearest',behavior:'instant'});
       }
-      (target || $('#restore-expense') || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
+      (target || (verifyExitReturn && $('[data-action=refresh-books]')) || $('#restore-expense') || $('[data-action=add-expense]') || $('[data-action=new-trip]'))?.focus({preventScroll:true});
     }
     focusAfterClose=null;
     if (!openPendingInvite()) refresh();
@@ -1585,7 +1591,14 @@ function retryExit(message='页面或网络状态有变化，请重新核对账�
 }
 
 function invalidateExit() {
-  if ($('#modal[open] :is(#checking-exit,[data-review-book],#empty-review)')) retryExit();
+  if (!$('#modal[open] :is(#checking-exit,[data-review-book],#empty-review,[data-exit-retry])')) return;
+  // The user can also dismiss the notice. Keep the previous account's
+  // cards and open ledger out of reach until a new access check succeeds.
+  verifyExitReturn=true;
+  $('#toast').textContent='';
+  epoch++;
+  if (!$('#modal [data-exit-retry]')) retryExit();
+  render();
 }
 
 async function deleteAccount() {
@@ -1651,6 +1664,7 @@ function clearSession(reopenInvite=false) {
   pageChange++;
   epoch++;
   reviewingExit=null;
+  verifyExitReturn=false;
   forgetAccount();
   profile=null;
   state=emptyBook();
@@ -1929,9 +1943,12 @@ function paintConnection() {
   document.querySelectorAll('[data-sync-state]').forEach(el=>el.textContent=cloudStatus());
 }
 function adoptDirectory({trips,ids,failed},home,checkedAt=pageChange) {
+  const resumeReview=verifyExitReturn;
+  if (resumeReview && (checkedAt!==pageChange || offline || document.hidden)) return;
+  verifyExitReturn=false;
   const lostView=viewId && !ids.has(viewId);
   const modal=$('#modal').open;
-  let changed=lostView || knownIds.size!==ids.size || (home && !indexReady) || missed.size!==failed.size;
+  let changed=resumeReview || lostView || knownIds.size!==ids.size || (home && !indexReady) || missed.size!==failed.size;
   if (home) indexReady=true;
   knownIds=ids;
   missed=failed;
