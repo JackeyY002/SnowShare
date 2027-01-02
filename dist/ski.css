@@ -302,6 +302,38 @@ body[aria-busy=true] .modal-head h2::after {content:"";display:inline-block;marg
 .join-account {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 12px;margin-bottom:8px}
 .join-account span,.pick-people button {min-width:0;overflow-wrap:anywhere}
 .join-account .logout {display:inline-flex;align-items:center}
+.language {
+  min-width:44px;min-height:44px;max-width:100%;padding:0 5px;
+  color:var(--blue);font-size:.875rem;font-weight:550;text-align:center;
+}
+.welcome-bar {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px}
+.auth .welcome-bar .brand {margin:0;min-width:0}
+.welcome-bar,.account-bar,.bar {flex-wrap:wrap;row-gap:4px}
+.bar {height:auto;min-height:82px}
+.bar .language,.account-bar .language {margin-inline-start:auto}
+.join-account .language {order:1}
+.account-bar .brand,.welcome-bar .brand {max-width:100%}
+:lang(en) .tabs {height:auto;min-height:76px}
+:lang(en) .tabs [data-page] {min-height:44px;line-height:1.3}
+:lang(en) .totals,:lang(en) .people-heading,:lang(en) .section-header {flex-wrap:wrap}
+:lang(en) .people-heading>span {flex:1 0 auto;max-width:100%}
+:lang(en) .member-link {flex-wrap:wrap;gap:6px}
+:lang(en) .member-tags {flex:1 1 7em}
+:lang(en) .more-members {white-space:normal}
+:lang(en) .more-members .icon {flex:none}
+:lang(en) .under-form {flex-wrap:wrap}
+:lang(en) .payer-row label {min-width:0;max-width:42%;overflow-wrap:anywhere}
+:lang(en) #same-people {white-space:normal}
+@media(max-width:600px) {
+  .bar {min-height:64px;column-gap:6px}
+  :lang(en) .tabs {min-height:56px}
+  :lang(en) .tabs [data-page] {padding-inline:2px}
+  :lang(en) .totals {gap:4px 12px}
+  :lang(en) .totals strong {margin-left:0}
+}
+@media(max-height:560px) {
+  .welcome-bar {margin-bottom:6px}
+}
 .pick-people button.matched {box-shadow:inset 0 0 0 2px var(--blue)}
 #join-people:empty {display:none}
 

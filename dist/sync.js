@@ -1,3 +1,4 @@
+import { tr, day } from './i18n.js';
 import { uid, validateState, settlementPlan } from './ledger.js';
 import { sharedData, mergeTrip, same, nicknameKey } from './shared.js';
 
@@ -10,7 +11,7 @@ export function setupSharing() {
       const retry=document.createElement('button');
       retry.type='button';
       retry.className='button primary';
-      retry.textContent='雪伴已更新，点此重新打开';
+      retry.textContent=tr('雪伴已更新，点此重新打开');
       retry.onclick=()=>location.reload();
       document.body.replaceChildren(retry);
       if (history.state?.upgrading) return;
@@ -23,7 +24,7 @@ export function setupSharing() {
 // The server verifies the Sites session. This value only detects a switched account.
 let account = null, session = 0;
 export function forgetAccount() { account = null; session++; }
-const expired = () => Object.assign(new Error('请重新登录。'), {status:401});
+const expired = () => Object.assign(new Error(tr('请重新登录。')), {status:401});
 
 export async function request(path, method='GET', data, key, writeId, file={}) {
   const guard = account, started = session;
@@ -44,7 +45,7 @@ export async function request(path, method='GET', data, key, writeId, file={}) {
     headers['X-Snowshare-Json-Bytes']=String(json.byteLength);
     body=new Blob([json,file.blob]);
   } else if (data) headers['Content-Type']='application/json';
-  if (method !== 'GET' && !navigator.onLine) throw new Error('还没保存，联网后再试。关闭本页会丢失输入。');
+  if (method !== 'GET' && !navigator.onLine) throw new Error(tr('还没保存，联网后再试。关闭本页会丢失输入。'));
   let result, payload;
   try {
     result = await fetch('/api/'+path,{method, headers, cache:'no-store', credentials:'same-origin',
@@ -58,8 +59,8 @@ export async function request(path, method='GET', data, key, writeId, file={}) {
     if (started!==session || guard!==account) throw expired();
     const writing=method!=='GET';
     throw Object.assign(new Error(writing
-      ? '结果待核对，请保留本页，联网后重试。请勿另记一笔。'
-      : '暂时无法连接云端，请联网后重试。'), {unknown:writing});
+      ? tr('结果待核对，请保留本页，联网后重试。请勿另记一笔。')
+      : tr('暂时无法连接云端，请联网后重试。')), {unknown:writing});
   }
   if (started!==session || guard!==account) throw expired();
   if (result.type==='opaqueredirect' || result.status===401 ||
@@ -68,20 +69,20 @@ export async function request(path, method='GET', data, key, writeId, file={}) {
     if (guard) window.dispatchEvent(new Event('session-ended'));
     throw expired();
   }
-  if (!result.ok) throw Object.assign(new Error(payload?.error || '无法完成，请稍后重试。'),
+  if (!result.ok) throw Object.assign(new Error(payload?.error ? tr(payload.error) : tr('无法完成，请稍后重试。')),
     {status:result.status,photoRetry:payload?.photoRetry===true,unknown:method!=='GET' && result.status>=500});
   if (path==='account' && payload.account) account=payload.account;
   return payload;
 }
 
 export function readPhoto(book,row) {
-  if (!row.photo) throw new Error('这笔账没有小票。');
+  if (!row.photo) throw new Error(tr('这笔账没有小票。'));
   return request('books/'+book+'/photos/'+row.id,'GET',undefined,undefined,undefined,{read:row.photo});
 }
 
 async function snapshot(id, writeId) {
   const {trip,applied} = await request('books/'+id,'GET',undefined,undefined,writeId);
-  if (trip.id!==id) throw new Error('旅程不一致，请重新加载。');
+  if (trip.id!==id) throw new Error(tr('旅程不一致，请重新加载。'));
   validateState({version:1,active:id,trips:[trip]});
   return {trip,applied};
 }
@@ -101,7 +102,7 @@ export async function directory(previous, {limit=Infinity,focus=null,strict=fals
       try {return await readTrip(id);}
       catch(err) {
         if (err.status===401 || err.status===403) throw err;
-        if (strict) throw new Error('未能核对全部旅程，请联网后重新备份。');
+        if (strict) throw new Error(tr('未能核对全部旅程，请联网后重新备份。'));
         if (err.status===404) { ids.delete(id);return null; }
         failed.add(id);
         return old;
@@ -126,7 +127,7 @@ export function verifySuggestion(trip,suggestion) {
   if (!suggestion) return;
   const {from,to,amount}=suggestion;
   if (!settlementPlan(trip).some(p=>p.from===from && p.to===to && p.amount===amount)) {
-    throw new Error('这笔待付款已变化，未记入。请关闭窗口核对最新余额。');
+    throw new Error(tr('这笔待付款已变化，未记入。请关闭窗口核对最新余额。'));
   }
 }
 
@@ -191,13 +192,13 @@ function verifyEditContext(base,local,remote) {
         // Two intervening revisions can hide a delete followed by undo,
         // even when the receipt looks exactly as it did in the stale form.
         if (remote.sync.revision>base.sync.revision+1 && remote.expenses.some(e=>e.id===id)) {
-          throw new Error('旅程已多次更新。请重新核对这笔记录，再决定是否删除。');
+          throw new Error(tr('旅程已多次更新。请重新核对这笔记录，再决定是否删除。'));
         }
         const row=old.get(id);
         const people=new Set([row.payer,...Object.keys(row.shares).filter(k=>row.shares[k]>0)]);
         const related=t=>t.transfers.filter(p=>people.has(p.from) || people.has(p.to));
         if (!same(related(base),related(remote))) {
-          throw new Error('有人刚更新了相关转账。支出未删除，请关闭后核对最新余额。');
+          throw new Error(tr('有人刚更新了相关转账。支出未删除，请关闭后核对最新余额。'));
         }
       }
       const source=old.get(id)?.refundOf || next.get(id)?.refundOf || (linked.has(id) && id);
@@ -208,14 +209,14 @@ function verifyEditContext(base,local,remote) {
         const adding=!old.has(id) && next.get(id)?.refundOf;
         if (!same(family(base),family(remote)) || (adding &&
             !same(matchingCredits(base,next.get(id)),matchingCredits(remote,next.get(id))))) {
-          throw new Error('原支出或退款记录有变化。请关闭后核对最新金额，本次未修改。');
+          throw new Error(tr('原支出或退款记录有变化。请关闭后核对最新金额，本次未修改。'));
         }
       }
       for (const row of [old.get(id),next.get(id)]) {
         if (!row) continue;
         const ids=key==='expenses'?[row.payer,...Object.keys(row.shares)]:[row.from,row.to];
         if (ids.some(person=>before.get(person)!==after.get(person))) {
-          throw new Error('这笔账涉及的成员已改名或移除。请关闭窗口核对名单，再重新选择。');
+          throw new Error(tr('这笔账涉及的成员已改名或移除。请关闭窗口核对名单，再重新选择。'));
         }
       }
     }
@@ -226,22 +227,22 @@ function verifyEditContext(base,local,remote) {
 // Check the same cloud ID and contents before discarding a user's input or
 // rebasing the choice to keep two. Never identify a receipt by amount alone.
 function checkCompared(base,remote,{field,row,input,priorCount,local,history}) {
-  if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+  if (base.me!==remote.me) throw new Error(tr('你的旅程身份已变更，请关闭窗口后重新核对。'));
   verifyEditContext(base,input,remote);
   if (!same(row,remote[field].find(r=>r.id===row.id))) {
-    throw new Error('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。');
+    throw new Error(tr('核对期间原记录已变更或撤销。本次未记入。请关闭后核对账目，确有遗漏再补记。'));
   }
   // A prior entry is already in the base. Check the entire set that the
   // user reviewed. Refund history is checked by verifyEditContext above.
   if (priorCount) {
     if (history && !same(history,field==='transfers'?matchingPayments(remote,local):proxyMatches(remote,local))) {
-      throw new Error('核对期间相关'+(field==='transfers'?'转账':'支出')+'有变化，请关闭后重新核对。');
+      throw new Error(field==='transfers'?tr('核对期间相关转账有变化，请关闭后重新核对。'):tr('核对期间相关支出有变化，请关闭后重新核对。'));
     }
     return;
   }
   const matches=mergeTrip(sharedData(base),input,sharedData(remote));
   if (matches.ambiguous || matches.counterpart?.id!==row.id) {
-    throw new Error('核对期间又有相似记录。未另记一笔，请关闭后重新核对。');
+    throw new Error(tr('核对期间又有相似记录。未另记一笔，请关闭后重新核对。'));
   }
 }
 
@@ -256,14 +257,14 @@ async function reviewExisting(base,intent) {
     if (comparison.next || comparison.priorCount) delete comparison.keep;
     throw err;
   }
-  if (comparison.keep===undefined) throw Object.assign(new Error('请重新核对这笔账'),{comparison});
+  if (comparison.keep===undefined) throw Object.assign(new Error(tr('请重新核对这笔账')),{comparison});
   intent.reviewed=true;
   return fresh;
 }
 
 function requireMissingReceipt(applied,trip,base) {
   if (applied!==false || trip.sync.revision-base.sync.revision>=128) {
-    throw Object.assign(new Error('已无法核对上次回执，未重新提交。请先查看最新账目。'),{receiptExpired:true});
+    throw Object.assign(new Error(tr('已无法核对上次回执，未重新提交。请先查看最新账目。')),{receiptExpired:true});
   }
 }
 
@@ -278,7 +279,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     const sent=intent.pending;
     const {trip,applied}=await snapshot(original.id,writeId);
     if (!same(input,sent.input)) {
-      throw new Error('上次提交后输入有变化。请先关闭窗口核对原记录，再编辑。');
+      throw new Error(tr('上次提交后输入有变化。请先关闭窗口核对原记录，再编辑。'));
     }
     if (applied || sent.confirmed) {
       intent.reviewed=true;
@@ -308,17 +309,17 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
           // A second person may have just copied the same receipt. Present
           // the latest set, not an older lookalike from the open form.
           const fresh=await readTrip(original.id);
-          if (original.me!==fresh.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+          if (original.me!==fresh.me) throw new Error(tr('你的旅程身份已变更，请关闭窗口后重新核对。'));
           verifySuggestion(fresh,intent.suggestion);
           verifyEditContext(original,input,fresh);
           const history=find(fresh,local);
           if (!history.length || fresh[field].some(e=>e.id===local.id)) {
-            throw new Error('相关'+(field==='transfers'?'转账':'支出')+'已有变化，请关闭后核对最新记录。');
+            throw new Error(field==='transfers'?tr('相关转账已有变化，请关闭后核对最新记录。'):tr('相关支出已有变化，请关闭后核对最新记录。'));
           }
           const next={base:fresh,data:{...sharedData(fresh),[field]:[...fresh[field],local]}};
           intent.comparison={field,row:history.at(-1),local,input,history,priorCount:history.length,next};
         } else intent.comparison={field,row:matches.at(-1),local,input,priorCount:matches.length};
-        throw Object.assign(new Error('请核对已有记录。'),{comparison:intent.comparison});
+        throw Object.assign(new Error(tr('请核对已有记录。')),{comparison:intent.comparison});
       }
     }
   }
@@ -335,7 +336,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     } catch (err) {
       if (err.status===401 || err.status===404) throw err;
       if (intent.pending.confirmed || err.unknown) {
-        throw Object.assign(new Error('结果待核对。请保留本页，点下方按钮核对，勿另记一笔。'),{unknown:true});
+        throw Object.assign(new Error(tr('结果待核对。请保留本页，点下方按钮核对，勿另记一笔。')),{unknown:true});
       }
       // 412 also stops old pages. Keep any previously uncertain write
       // across a failed lookup: its first copy could still be in flight.
@@ -344,7 +345,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       if (!conflict && retrying) {
         // The previous PUT may still be uploading. A rejected second attempt
         // cannot establish that the first was rejected too.
-        throw Object.assign(new Error('上次保存仍待核对。请保留本页，稍后再次核对。'),{unknown:true});
+        throw Object.assign(new Error(tr('上次保存仍待核对。请保留本页，稍后再次核对。')),{unknown:true});
       }
       if (!conflict) throw err;
     }
@@ -355,11 +356,11 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       retrying=false;
       intent.pending=null;
     }
-    if (intent.restore) throw new Error('旅程刚有变化，未撤销删除。请核对最新账目。');
-    if (intent.adjustCredits) throw new Error('旅程刚有变化，退款未修改。请核对抵扣和最新余额。');
-    if (base.me!==remote.me) throw new Error('你的旅程身份已变更，请关闭窗口后重新核对。');
+    if (intent.restore) throw new Error(tr('旅程刚有变化，未撤销删除。请核对最新账目。'));
+    if (intent.adjustCredits) throw new Error(tr('旅程刚有变化，退款未修改。请核对抵扣和最新余额。'));
+    if (base.me!==remote.me) throw new Error(tr('你的旅程身份已变更，请关闭窗口后重新核对。'));
     // A previously unused name may now have a claimant or a share.
-    if (base.members.length>data.members.length) throw new Error('旅程有更新，未移除成员。请关闭窗口核对最新名单。');
+    if (base.members.length>data.members.length) throw new Error(tr('旅程有更新，未移除成员。请关闭窗口核对最新名单。'));
     if (intent.comparison) checkCompared(original,remote,intent.comparison);
     verifySuggestion(remote,intent.suggestion);
     verifyEditContext(base,data,remote);
@@ -367,26 +368,26 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
       sharedData(base),data,sharedData(remote));
     if (conflicts.length) {
       if (!counterpart || ambiguous || conflicts.length!==1 || duplicates.length+repeatedExpenses.length!==1) {
-        throw new Error('同一笔内容有其他修改，未覆盖云端。请保留输入并关闭窗口，核对后再修改。');
+        throw new Error(tr('同一笔内容有其他修改，未覆盖云端。请保留输入并关闭窗口，核对后再修改。'));
       }
       const row=duplicates[0] || repeatedExpenses[0];
-      const kind=duplicates.length?'转账':'支出';
-      if (intent.comparison) throw new Error('核对期间又有相似记录，请关闭后重新核对。');
-      const dates=otherPaymentDate?'日期为 '+otherPaymentDate+' 和 '+row.date+'。':'';
+      const payment=duplicates.length>0;
+      if (intent.comparison) throw new Error(tr('核对期间又有相似记录，请关闭后重新核对。'));
+      const dates=otherPaymentDate?tr('日期为 {0} 和 {1}。',day(otherPaymentDate),day(row.date)):'';
       const field=duplicates.length?'transfers':'expenses';
       if (showComparison) {
         const without={...merged,[field]:merged[field].filter(item=>item.id!==row.id)};
-        if (!same(without,sharedData(remote))) throw new Error('还有其他更改，请先核对最新账目。');
+        if (!same(without,sharedData(remote))) throw new Error(tr('还有其他更改，请先核对最新账目。'));
         // Release the busy state while a decision is pending. A later save
         // will either check the cloud row or conditionally write this version.
         // Back or Escape keeps the viewed ID, but makes no decision.
         intent.comparison={field,row:counterpart,local:row,input,next:{base:remote,data:merged}};
-        throw Object.assign(new Error('请核对这笔'+kind),{comparison:intent.comparison});
+        throw Object.assign(new Error(payment?tr('请核对这笔转账'):tr('请核对这笔支出')),{comparison:intent.comparison});
       }
-      const keep=window.confirm(dates+'另一台设备也记录了相同的'+kind+'（'+base.currency+' '+(row.amount/100).toFixed(2)+'）。确定有两笔吗？取消将保留云端这一笔。');
+      const keep=window.confirm(dates+tr(payment?'另一台设备也记录了相同的转账（{0} {1}）。确定有两笔吗？取消将保留云端这一笔。':'另一台设备也记录了相同的支出（{0} {1}）。确定有两笔吗？取消将保留云端这一笔。',base.currency,(row.amount/100).toFixed(2)));
       if (!keep) {
         merged[field]=merged[field].filter(item=>item.id!==row.id);
-        if (!same(merged,sharedData(remote))) throw new Error('还有其他更改，请先核对最新账目。');
+        if (!same(merged,sharedData(remote))) throw new Error(tr('还有其他更改，请先核对最新账目。'));
       }
       intent.comparison={field,row:counterpart,keep,input};
       if (!keep) return reviewExisting(original,intent);
@@ -395,7 +396,7 @@ export async function saveTrip(original, draft, intent={},showComparison=false) 
     base=remote;
     data=merged;
   }
-  throw new Error('这趟旅程有多人同时编辑，请核对后再试。');
+  throw new Error(tr('这趟旅程有多人同时编辑，请核对后再试。'));
 }
 
 // Removing or reducing a merchant credit can put both odd cents on one

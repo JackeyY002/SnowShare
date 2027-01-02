@@ -38,3 +38,5 @@ build/
 雪伴账本-*.json
 雪伴原始账本-*.json
 *-费用明细.csv
+SnowShare-*.json
+*-expenses.csv

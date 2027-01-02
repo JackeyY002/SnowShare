@@ -301,7 +301,6 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 .entry-extras[open] {margin-bottom:12px}
 .note-label {justify-content:space-between;margin:4px 0}
 #expense-note {resize:vertical;display:block;width:100%;font-size:1rem}
-.receipt-warning {background:#fff3df;color:#7b430d;font-size:.875rem;line-height:1.55;padding:10px 12px;border-radius:10px;margin:10px 0}
 #remove-photo,.photo-failed {color:var(--red)}
 #remove-photo {background:#fff0ee}
 #skip-photo,#reset-photo {background:transparent}
