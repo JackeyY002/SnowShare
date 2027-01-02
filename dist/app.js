@@ -1802,7 +1802,13 @@ document.addEventListener('submit',event=>{
   });
 });
 $('#import-file').addEventListener('change',event=>{const file=event.target.files[0];if(file)work(()=>importJSON(file));});
-$('#modal').addEventListener('cancel',event=>{event.preventDefault();dismissModal();});
+$('#modal').addEventListener('cancel',event=>{
+  // A dismissed file chooser also bubbles a cancel event from its input.
+  if (event.target===event.currentTarget) {
+    event.preventDefault();
+    dismissModal();
+  }
+});
 $('#modal').addEventListener('click',event=>{
   if (event.target!==$('#modal') || saving) return;
   const r=$('#modal').getBoundingClientRect();

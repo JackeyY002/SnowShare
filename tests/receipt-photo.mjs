@@ -4,6 +4,25 @@ import {assert,run,url,click,action,close,device,register,newBook,ready,save,lat
 import { BUILD_VERSION } from '../dist/version.js';
 const warning='加入这趟旅程的所有成员都能查看小票，请先遮住姓名、卡号等敏感信息。';
 const status=p=>p.innerText('#photo-state');
+const picker=async(p,camera=false)=>{
+  const pending=p.waitForEvent('filechooser');
+  await click(p,camera?'#take-photo':'#choose-photo');
+  const dialog=await pending;
+  assert.equal(await dialog.element().getAttribute('id'),camera?'photo-camera':'photo-file');
+  return dialog;
+};
+const cancelPick=async(p,camera=false)=>{
+  const prompts=[];
+  const dismiss=d=>{prompts.push(d.type());return d.dismiss();};
+  p.on('dialog',dismiss);
+  try {
+    // An empty file list can fire change. Model the bubbling cancel from the actual chooser input.
+    const dialog=await picker(p,camera);
+    await dialog.element().evaluate(input=>input.dispatchEvent(new Event('cancel',{bubbles:true})));
+    assert.deepEqual(prompts,[]);
+    assert(await p.isVisible('#expense-form'));
+  } finally {p.off('dialog',dismiss);}
+};
 const putImage=async(p,red=false)=>{
   const png=await p.evaluate(variant=>{
     const c=document.createElement('canvas');c.width=1200;c.height=2250;
@@ -17,7 +36,7 @@ const putImage=async(p,red=false)=>{
     d.fillText('NOT A REAL RECEIPT',72,2050);
     return c.toDataURL('image/png').split(',')[1];
   },red);
-  await p.setInputFiles(red?'#photo-camera':'#photo-file',{name:'secret-filename.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await (await picker(p,red)).setFiles({name:'secret-filename.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   try { await p.waitForFunction(()=>document.querySelector('#photo-state').innerText.includes('已选照片')); }
   catch(err){console.log('photo failure',await status(p),await p.evaluate(()=>[document.visibilityState,document.querySelector('.entry-extras').open]));await shot(p,'error');throw err;}
   await p.locator('#photo-preview img').evaluate(img=>img.decode());
@@ -39,7 +58,8 @@ await run(async()=>{
   await latest(a,id);
   let puts=0;
   a.on('request',r=>{if(r.method()==='PUT')puts++;});
-  await action(a,'add-expense');await a.fill('#expense-amount','18.01');await a.selectOption('#expense-payer',{index:1});
+  await action(a,'add-expense');await extras(a);await cancelPick(a);await click(a,'.entry-extras summary');
+  await a.fill('#expense-amount','18.01');await a.selectOption('#expense-payer',{index:1});
   await fit(a);await shot(a,'quick');
   for(const empty of ['','  ','\u200b','支出',' 支　出 ']){
     await a.fill('#expense-title',empty);assert.match(await issue(a),/简短描述/);assert.equal(puts,0);
@@ -50,9 +70,14 @@ await run(async()=>{
   await a.fill('#expense-title',' 山脚停车 ');await extras(a);
   await a.fill('#expense-note',note);
   assert.equal(await a.getAttribute('#photo-camera','capture'),'environment');
+  await cancelPick(a,true);
+  assert.equal(await a.inputValue('#expense-amount'),'18.01');assert.equal(await a.inputValue('#expense-title'),' 山脚停车 ');
+  assert.equal(await a.inputValue('#expense-note'),note);
   await a.setInputFiles('#photo-file',{name:'broken.png',mimeType:'image/png',buffer:Buffer.from('broken')});
   await a.waitForSelector('#skip-photo');assert.match(await issue(a),/照片/);assert.equal(puts,0);
   await click(a,'#skip-photo');await putImage(a);
+  await cancelPick(a);assert(await a.isVisible('#photo-preview img'));
+  console.log('PASS chooser cancellation leaves empty, edited and photo drafts open without discard prompts');
   assert.equal(bucket.writes,0);assert.equal(puts,0);assert(await a.isHidden('#form-error'));
   assert(await a.isVisible('.save-count'));await fit(a);await shot(a,'draft');
   await click(a,'#remove-photo');assert(await a.isHidden('#photo-preview'));await putImage(a);
