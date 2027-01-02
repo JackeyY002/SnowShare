@@ -239,7 +239,9 @@ dialog:has(.entry-extras[open]) .save-expense:only-child .save-count {display:in
   .save-count {display:inline}
 }
 @media(max-width:600px) {
-  dialog:has(:is(#expense-amount,#expense-title):focus) .save-count {display:inline}
+  /* Blurring the amount input must not move the footer under a tap.
+     Keep the headcount visible for the full lifetime of the small sheet. */
+  .save-count {display:inline}
 }
 .modal-body {container-type:inline-size}
 @container (max-width:19em) {
@@ -275,7 +277,7 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
 .photo-buttons {flex-wrap:wrap}
 .photo-buttons button {
   color:#174ea9;background:var(--blue-soft);border-radius:11px;font-weight:600;
-  font-size:.9rem;text-align:center;min-height:42px;padding:6px 12px;
+  font-size:.9rem;text-align:center;min-height:44px;min-width:44px;padding:6px 12px;
 }
 .category-field {justify-content:space-between;font-weight:550;margin-bottom:10px}
 .category-field select {width:auto;max-width:70%;min-height:44px;padding-block:8px;background-color:var(--bg);border-color:transparent;font-weight:400}
@@ -292,6 +294,12 @@ input#expense-title[aria-invalid=true] {box-shadow:inset 0 -2px var(--red)}
   .entry-extras summary>span:first-child {max-width:none}
   .entry-extras summary::after {grid-area:1 / 2}
   #extras-state {grid-row:2;grid-column:1/-1;margin-left:0;text-align:left}
+}
+@container (max-width:26em) {
+  .entry-extras:lang(en).filled summary {display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:0;padding-block:6px}
+  .entry-extras:lang(en).filled summary>span:first-child {max-width:none}
+  .entry-extras:lang(en).filled summary::after {grid-area:1 / 2}
+  .entry-extras:lang(en).filled #extras-state {grid-row:2;grid-column:1/-1;margin-left:0;text-align:left}
 }
 .entry-extras summary::after {
   content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;
