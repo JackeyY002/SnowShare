@@ -1,4 +1,4 @@
-import { tr, day, listSeparator, displayTitle, personCount } from './i18n.js';
+import { tr, day, english, listSeparator, displayTitle, personCount } from './i18n.js';
 import * as ledger from './ledger.js';
 import { attachExtras, extrasMarkup } from './photo.js';
 const {allocate, balances, toCents, uid, refundShares}=ledger;
@@ -93,7 +93,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
       <div class="participants">
         ${more?`<div id="recent-rosters" hidden role="group" aria-label="${tr('选择最近名单')}">
           ${rosters.map(({ids,title},i)=>`<button type="button" data-use-roster="${i}">
-            <strong>${title && title!=='支出'?esc(title):tr('费用')} · ${personCount(ids.size)}</strong>
+            <strong>${title && title!=='支出'?esc(title):english?tr('费用'):tr('支出')} · ${personCount(ids.size)}</strong>
             <span>${esc(rosterText(ids,true))}</span>
           </button>`).join('')}
         </div>`:''}
@@ -104,7 +104,7 @@ export function openEntry({t, existing, openModal, esc, avatar, money, receiptNa
       </div>
     </form>`,
     `${existing ? `<button class="delete-button" data-delete-expense="${id}">${tr('删除')}</button>` : ''}
-     ${canRefund?`<button id="record-refund" class="text-button" type="button">${tr('记退款')}</button>`:''}
+     ${canRefund?`<button id="record-refund" class="text-button" type="button" aria-label="${tr('记退款')}">${english?tr('退款'):tr('记退款')}</button>`:''}
      <button class="button primary save-expense" type="submit" form="expense-form">${tr('保存')}<span class="save-count"></span></button>`);
   if (canRefund) $('#record-refund').onclick=onRefund;
 

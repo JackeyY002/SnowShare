@@ -81,7 +81,9 @@ export function attachExtras(form,existing,read,onLost,allowCategory=false) {
   function labels(){
     find('note-count').textContent=note.value.length+' / 500';
     const name=category && category.value!=='other' ? tr(ledger.CATEGORIES[category.value].name) : '';
-    find('extras-state').textContent=[name,note.value.trim()?tr('有备注'):'',photo?tr('有小票'):original?tr('待移除'):''].filter(Boolean).join(' · ') || tr('选填');
+    const state=[name,note.value.trim()?tr('有备注'):'',photo?tr('有小票'):original?tr('待移除'):''].filter(Boolean).join(' · ');
+    details.classList.toggle('filled',!!state);
+    find('extras-state').textContent=state || tr('选填');
     view.hidden=!photo || !!url || failedPick;
     find('skip-photo').hidden=!failedPick;
     remove.hidden=!photo;
