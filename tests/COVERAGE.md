@@ -76,6 +76,8 @@
 
 ### 浏览器回归
 
+`node tests/languages.mjs` 在同一隔离旅程分别使用中文与英文。核对登录前邀请、昵称、选择同行人、奇数分摊、个人和全团清单、带小票删除后换语言再撤销，及禁用本地存储时的切换。首次访问不写偏好，手动切换仅保存所选语言。该用例随双引擎回归执行。
+
 在 test_main 根目录使用 Node 22.13 或更高版本。无须提供真实账号或线上凭据。测试使用隔离 Chrome 或 Playwright WebKit，后者不能替代真实 iPhone 的登录与软键盘验收。
 
 - 默认用 `node tests/check-browser.mjs` 跑 Chrome。运行时只需要本机 Chrome 和项目测试区的 Playwright Core。

@@ -54,8 +54,8 @@ const close=p=>action(p,'close-modal');
 const modalClosed=p=>p.locator('#modal').waitFor({state:'hidden'});
 const inspect=async p=>assert.deepEqual(await p.evaluate(async()=>[localStorage.length,sessionStorage.length,(await indexedDB.databases()).length,(await caches.keys()).length]),[0,0,0,0]);
 const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && (!document.querySelector('dialog[open]') || document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1)));
-async function device(name,width=390,{client=browser,timezoneId}={}) {
-  const context=await client.newContext({timezoneId,viewport:{width,height:width<=430?844:920},locale:'zh-CN',isMobile:width<600,hasTouch:width<600,extraHTTPHeaders:name?{'x-fixture':name}:{}});
+async function device(name,width=390,{client=browser,timezoneId,locale='zh-CN'}={}) {
+  const context=await client.newContext({timezoneId,viewport:{width,height:width<=430?844:920},locale,isMobile:width<600,hasTouch:width<600,extraHTTPHeaders:name?{'x-fixture':name}:{}});
   await context.route('**/*',r=>{
     const address=r.request().url();
     return address.startsWith(url)||address.startsWith('blob:'+url)?r.continue():r.abort();

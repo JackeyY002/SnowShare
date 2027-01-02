@@ -2,7 +2,6 @@ import {editExpense} from './cloud-fixture.mjs';
 // Real image decoding, upload and preview. Only synthetic receipts and accounts.
 import {assert,run,url,click,action,close,device,register,newBook,ready,save,latest,shot,fit,inspect,bucket,net,modalClosed,transport} from './cloud-fixture.mjs';
 import { BUILD_VERSION } from '../dist/version.js';
-const warning='加入这趟旅程的所有成员都能查看小票，请先遮住姓名、卡号等敏感信息。';
 const status=p=>p.innerText('#photo-state');
 const picker=async(p,camera=false)=>{
   const pending=p.waitForEvent('filechooser');
@@ -42,7 +41,12 @@ const putImage=async(p,red=false)=>{
   await p.locator('#photo-preview img').evaluate(img=>img.decode());
   assert.equal(await p.locator('#photo-preview img').evaluate(img=>img.naturalHeight),2048);
 };
-const extras=async p=>{await click(p,'.entry-extras summary');await p.waitForSelector('#expense-note');assert.equal(await p.innerText('#photo-warning'),warning);};
+const extras=async p=>{
+  await click(p,'.entry-extras summary');await p.waitForSelector('#expense-note');
+  assert.doesNotMatch(await p.innerText('.entry-extras'),/请先遮住姓名|卡号等敏感信息/);
+  assert.equal(await p.locator('#photo-warning,[aria-describedby~="photo-warning"]').count(),0);
+  assert(await p.isVisible('#choose-photo'));assert(await p.isVisible('#take-photo'));
+};
 const view=async p=>{await click(p,'#view-photo');await p.waitForSelector('#photo-preview img');await p.locator('#photo-preview img').evaluate(img=>img.decode());};
 const open=async(p,e)=>editExpense(p,'[data-edit-expense="'+e.id+'"]');
 const issue=async p=>{await click(p,'.save-expense');await p.waitForSelector('#form-error.visible');return p.innerText('#form-error');};

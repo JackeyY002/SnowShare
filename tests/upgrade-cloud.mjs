@@ -13,8 +13,9 @@ const { chromium } = require(require.resolve('playwright-core', {paths:['.cache/
 const baseline = '552abebdd0b3fc7d8b21789cd15e33ce789b2d6e';
 const key = 'snowshare-ledger-v1';
 const current = loadAssets(), old = {};
+const prior = new Set(execFileSync('git', ['ls-tree','-r','--name-only',baseline,'--','dist'], {encoding:'utf8'}).trim().split('\n'));
 for (const [path, {type}] of Object.entries(current)) {
-  if(['/migration.js','/photo.js'].includes(path))continue;
+  if (path !== '/version.js' && !prior.has('dist'+path)) continue;
   const content = path === '/version.js'
     ? 'export const BUILD_VERSION={label:"1.3.1+552abeb", version:"1.3.1"};'
     : execFileSync('git', ['show', baseline+':dist'+path], {encoding:'utf8'});

@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 import { createTrip, request } from './sync.js';
 import { sharedData, same } from './shared.js';
 import { legacySnapshot } from './storage.js';
@@ -16,7 +17,7 @@ async function verifiedCopy(account, source, trip, me) {
   const id=await copyId(account,source,[trip,me]);
   const stored=await createTrip({...trip,id,me},{importing:true});
   if (!stored.sync.owner || stored.sync.shared || !same(sharedData(stored),trip) || stored.me!==me) {
-    throw Object.assign(new Error('云端核对未完成，原件已保留。'),{copyChanged:stored.sync.owner});
+    throw Object.assign(new Error(tr('云端核对未完成，原件已保留。')),{copyChanged:stored.sync.owner});
   }
   return stored;
 }
@@ -45,7 +46,7 @@ export async function verifyMigration(account,report,{data,rooms,check}) {
     }
   }
   const verified=[];
-  const changed=name=>new Error('「'+name+'」的云端副本已更改、删除或共享。本机旧账已保留，请先下载旧账备份再核对。');
+  const changed=name=>new Error(tr('「{0}」的云端副本已更改、删除或共享。本机旧账已保留，请先下载旧账备份再核对。',name));
   for (const [i,{source,trip,me}] of copies.entries()) {
     check();
     report(i+1,copies.length);
@@ -58,12 +59,12 @@ export async function verifyMigration(account,report,{data,rooms,check}) {
     }
   }
   if (unavailable) {
-    throw new Error('已核对 '+copies.length+' 份副本，另有 '+unavailable+' 趟旧共享无法读取。请联系发起人。浏览器原件已保留。');
+    throw new Error(tr('已核对 {0} 份副本，另有 {1} 趟旧共享无法读取。请联系发起人。浏览器原件已保留。',copies.length,unavailable));
   }
   // One directory snapshot covers even earlier copies and shared forks.
   // Only this batch needs to be unchanged. Unrelated activity is fine.
   const current=await request('account');
-  if (current.account!==account || !current.nickname) throw new Error('账号已变化，原件已保留。');
+  if (current.account!==account || !current.nickname) throw new Error(tr('账号已变化，原件已保留。'));
   if (verified.length) {
     let versions;
     try {
@@ -71,7 +72,7 @@ export async function verifyMigration(account,report,{data,rooms,check}) {
       versions=new Map(books.map(row=>[row.id,row.revision]));
     } catch(err) {
       if (err.status===401) throw err;
-      throw new Error('暂时无法核对全部副本。本机旧账已保留，请先下载旧账备份，联网后重试。');
+      throw new Error(tr('暂时无法核对全部副本。本机旧账已保留，请先下载旧账备份，联网后重试。'));
     }
     for (const {id,revision,name} of verified) {
       if (!Number.isSafeInteger(revision) || versions.get(id)!==revision) throw changed(name);
@@ -109,9 +110,9 @@ export async function restoreBackup(account, backup, accepted, onConflict) {
         onConflict(i+1,t.name);
         continue;
       }
-      const why=err.status===409 ? '已有副本已修改或删除，未覆盖。' : err.message;
-      const skip=skipped?'跳过 '+skipped+' 趟已变更的副本，':'';
-      throw new Error('已核对 '+(i-skipped)+' 趟，'+skip+'还有 '+(backup.trips.length-i)+' 趟待处理。第 '+(i+1)+' 趟「'+t.name+'」'+why+' 可用原文件重试。');
+      const why=err.status===409 ? tr('已有副本已修改或删除，未覆盖。') : err.message;
+      const skip=skipped?tr('跳过 {0} 趟已变更的副本，',skipped):'';
+      throw new Error(tr('已核对 {0} 趟，{1}还有 {2} 趟待处理。第 {3} 趟「{4}」{5} 可用原文件重试。',i-skipped,skip,backup.trips.length-i,i+1,t.name,why));
     }
   }
   return active;

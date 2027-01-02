@@ -1,27 +1,28 @@
+import { tr } from './i18n.js';
 import {sharedData} from './shared.js';
 import { demoState, uid, validateState } from './ledger.js';
 
 // An already cached 1.x entry may still import these two names during upgrade.
 // Never restore the 1.x write path, even if only half of its modules were cached.
 export const STORAGE_KEY = 'snowshare-ledger-v1';
-export function persist() { throw new Error('版本已更新，请刷新后登录雪伴。'); }
+export function persist() { throw new Error(tr('版本已更新，请刷新后登录雪伴。')); }
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 
 export function serialize(state) {
   const json = JSON.stringify(validateState(state));
   if (new Blob([json]).size > MAX_BACKUP_BYTES) {
-    throw new Error('单份备份不能超过 24 MB，请按旅程分开保存。');
+    throw new Error(tr('单份备份不能超过 24 MB，请按旅程分开保存。'));
   }
   return json;
 }
 
 export async function readBackup(file) {
-  if (file.size > MAX_BACKUP_BYTES) throw new Error('备份超过 24 MB，请选择雪伴导出的 JSON 文件。');
+  if (file.size > MAX_BACKUP_BYTES) throw new Error(tr('备份超过 24 MB，请选择雪伴导出的 JSON 文件。'));
   let parsed;
   try {
     parsed = JSON.parse(await file.text());
   } catch {
-    throw new Error('无法读取文件，请选择有效的 JSON 备份。');
+    throw new Error(tr('无法读取文件，请选择有效的 JSON 备份。'));
   }
   validateState(parsed);
   // Older exports may have included opaque attachment markers. They grant
@@ -53,7 +54,7 @@ export function exportBackup(state,{allowParts=false}={}) {
     const overhead=bytes({version:1,active:selected,trips:[]});
     if (batch.length && used+n+batch.length+overhead>MAX_BACKUP_BYTES) finish();
     if (!batch.length && n+bytes({version:1,active:trip.id,trips:[]})>MAX_BACKUP_BYTES) {
-      throw new Error('单趟旅程超过 24 MB，无法生成可导入的备份。');
+      throw new Error(tr('单趟旅程超过 24 MB，无法生成可导入的备份。'));
     }
     active=active===copy.active?active:trip.id;
     batch.push(trip);
@@ -67,7 +68,7 @@ export function planImport(current, parsed, recovery) {
   const pristine = JSON.stringify(current) === JSON.stringify(demoState());
   const keep = recovery || pristine ? [] : current.trips;
   if (keep.length + parsed.trips.length > 100) {
-    throw new Error('导入后会超过 100 个行程。请先备份并整理现有行程。');
+    throw new Error(tr('导入后会超过 100 个行程。请先备份并整理现有行程。'));
   }
   const activeIndex = parsed.trips.findIndex(t => t.id === parsed.active);
   const copies = parsed.trips.map(t => ({
@@ -88,7 +89,7 @@ export function legacySnapshot() {
   const raw=localStorage.getItem(STORAGE_KEY);
   let data;
   try { data=validateState(JSON.parse(raw)); }
-  catch { throw new Error('旧账本无法读取，原始数据已保留。请先检查原账是否完整。'); }
+  catch { throw new Error(tr('旧账本无法读取，原始数据已保留。请先检查原账是否完整。')); }
   const rooms=new Map();
   for (const t of data.trips) {
     const room=t.sync?.room;
@@ -99,10 +100,10 @@ export function legacySnapshot() {
     }
   }
   function check() {
-    if (localStorage.getItem(STORAGE_KEY)!==raw) throw new Error('另一页修改了旧账，已保留浏览器原件，请再次核对。');
+    if (localStorage.getItem(STORAGE_KEY)!==raw) throw new Error(tr('另一页修改了旧账，已保留浏览器原件，请再次核对。'));
     for (const [room,saved] of rooms) {
       const key='snowshare-invite-v1:'+room;
-      if (localStorage.getItem(key)!==saved) throw new Error('旧邀请已更改，原件已保留。');
+      if (localStorage.getItem(key)!==saved) throw new Error(tr('旧邀请已更改，原件已保留。'));
     }
   }
   return {data,rooms,check,clear() {

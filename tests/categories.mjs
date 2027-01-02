@@ -117,7 +117,9 @@ await run(async()=>{
   assert.deepEqual(Object.values(initial.shares),[601,600,600]);await expectMark(a,initial);
   await capture(a,'plain-320');
   await edit(b,initial);await toggle(b);
-  assert(await b.isVisible('#photo-warning'));await b.fill('#expense-note',note);
+  assert(await b.isVisible('#choose-photo'));
+  assert.equal(await b.locator('#photo-warning,[aria-describedby~="photo-warning"]').count(),0);
+  await b.fill('#expense-note',note);
   await image(b);assert.equal(bucket.writes,0);await save(b);
   const base=(await latest(a,id)).expenses[0];
   assert(base.photo);assert.deepEqual(base,{...initial,photo:base.photo,note});
